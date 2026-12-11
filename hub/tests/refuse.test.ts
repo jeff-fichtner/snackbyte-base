@@ -47,7 +47,7 @@ describe('the hub resolver refuses', () => {
     expect(refused(['--api=node', '--render=dynamic'])).toContain('--name is required');
   });
 
-  it('a flag it does not take (such as the old --mode)', () => {
+  it('a flag it does not take', () => {
     expect(refused(['--mode=static', '--api=node', '--render=dynamic', '--name=demo'])).toContain(
       '--mode is not a choice the hub takes',
     );

@@ -41,8 +41,9 @@ The server targets one .NET release, set in one place: the SDK `version` in `glo
 host's version follow from it.
 
 To run on another release, an older one a client requires for example, change that version, e.g. to
-`8.0.100` for .NET 8, and install that SDK. The app's `Dockerfile` names the release for its images
-in `DOTNET_RELEASE` (`11.0`): set it to the same major and minor. An image built with the two out of
-step stops at restore, naming the SDK `global.json` asks for.
+`8.0.100` for .NET 8, and install that SDK. The app's `Dockerfile` builds on a .NET SDK image and
+runs on an ASP.NET runtime image, each pinned to a version and its digest: set both to that release
+(their newest `8.0.x` tags, for .NET 8), each with the digest `docker pull` prints for it. An image
+built with the release out of step stops at restore, naming the SDK `global.json` asks for.
 
 The template moves to each new .NET release when it ships.

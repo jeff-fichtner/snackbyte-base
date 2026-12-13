@@ -559,3 +559,22 @@ chosen, what was passed over, and what switching would take. The PR carries the 
     (3.0.0). The week's brief lets specs, plans and the record merge once green; the amendment is a
     doc and reverts cleanly. Revisit: if the hub's direction changes on review, the constitution
     changes with it.
+24. **Base images: pinned to version and digest, kept current by a bot.** Ruled 2026-12-11 (Jeff,
+    choosing the industry standard over the lowest-upkeep option). Chosen: every `FROM` in the image
+    recipes names its exact version and its digest (`node:26.15.0-slim@sha256:…`, and the .NET SDK
+    and ASP.NET runtime images the same way), and Dependabot's `docker` entry proposes each newer
+    one. Minor, patch and rebuild updates within a major merge once green, after the agent checks
+    that the digest is the one its tag points at (Jeff's global rule); a new major waits for review.
+    This is the recipe the SHA-pinned actions already follow, and the one Docker's build guidance
+    and OpenSSF Scorecard's pinned-dependencies check describe. Passed over: (1) the newest patch on
+    every build, naming only the release: fixes arrive with no upkeep, but builds do not repeat, and
+    because promotion rebuilds, production can build on a newer patch than staging was checked on;
+    (2) an exact version moved by hand, which falls behind unless someone remembers; (3) an exact
+    version without its digest, plus the bot: Docker and Microsoft republish an exact tag when the
+    operating system under it is patched, so the build still does not repeat. Costs: the .NET
+    release is no longer one setting but the SDK version in `global.json` plus the two .NET image
+    lines, kept in step by a hub test (amends ruling #49d26b); the merge gate does not build images
+    (decision 5 of ruling #029272), so a bump is checked with `npm run e2e:image` before it merges;
+    and an app gets update pull requests only once its own Dependabot config has the `docker` entry
+    (project-setup request #837e09). Still open, separately: scanning built images for known
+    vulnerabilities, and rebuilding running services on a schedule so a quiet app picks up fixes.

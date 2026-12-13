@@ -5,7 +5,7 @@
   "type": "module",
   "description": "A Node + Express + TypeScript server: serves a built web app and, optionally, an API under /api.",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=26 <27"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -38,6 +38,6 @@
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.60.0",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

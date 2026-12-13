@@ -7,7 +7,7 @@ dependencies and checks, and a root that runs them together:
 
 ## Develop
 
-This app runs on Node 24 (see `.nvmrc`); confirm `node --version` prints `v24.x` (`nvm use`
+This app runs on Node 26 (see `.nvmrc`); confirm `node --version` prints `v26.x` (`nvm use`
 switches to it in an interactive shell). A part written in another language says what it needs in
 its own README.
 
@@ -55,9 +55,11 @@ the Cloud Run service runs on the environment its deploy sets.
 
 ## CI
 
-**This repo ships no CI workflow yet.** Adding one is a deliberate, one-time step: follow
-**`CONSUMING.md`** in `jeff-fichtner/snackbyte-release-flow-action`, which owns the workflow
-wiring and the repo settings it needs. Until then a push runs nothing and tags nothing.
+**This repo ships no CI workflow yet.** Adding one is a deliberate, one-time step: the
+release-flow step of `SETUP-CHECKLIST.md` in `project-setup`. **`CONSUMING.md`** in
+`jeff-fichtner/snackbyte-release-flow-action` owns its wiring: the recipes (Recipe A plus "Build
+once" for an app), the commit-SHA pin, and the repo settings it needs. Until then a push runs
+nothing and tags nothing.
 
 An app with parts installs in three steps, in this order: `npm ci` (the root), `npm run setup`
 (every part), then `npm run check:all`. A part in another language needs its toolchain installed in

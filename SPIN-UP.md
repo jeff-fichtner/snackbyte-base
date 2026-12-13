@@ -11,12 +11,12 @@ together.
 
 ## 1. Check the tools
 
-The resolver needs only Node 24 (see `.nvmrc`): `node --version` should print `v24.x`. With nvm in
+The resolver needs only Node 26 (see `.nvmrc`): `node --version` should print `v26.x`. With nvm in
 an interactive shell, `nvm use` switches to it; an agent or non-interactive shell should just
 confirm `node --version` instead (`nvm` is a shell function and won't be on the PATH).
 
 ```bash
-node --version   # expect v24.x
+node --version   # expect v26.x
 ```
 
 There is nothing to install before resolving. A C# server also needs the .NET 11 SDK
@@ -129,9 +129,11 @@ rather than continuing the template's.
 **No CI ships with the app.** The template runs its own release workflow, but it does not hand that
 workflow to the apps it composes — CI is installed per repo, from the release flow's own
 documentation, so an app never carries a second, staler copy of that wiring. The resolver removed
-`.github/` on the way out. Adding it is a separate, deliberate step: follow **CONSUMING.md** in
-`jeff-fichtner/snackbyte-release-flow-action`, which owns the workflow wiring, the action pin, the
-app-vs-library version-strategy choice, and the repo settings a tag-pushing workflow needs. The
+`.github/` on the way out. Adding it is a separate, deliberate step, the release-flow step of your
+project setup checklist (`SETUP-CHECKLIST.md` in `project-setup`). Its mechanics belong to
+**CONSUMING.md** in `jeff-fichtner/snackbyte-release-flow-action`, which owns the workflow wiring,
+the commit-SHA pin, the recipes (Recipe A plus "Build once" for an app), and the repo settings a
+tag-pushing workflow needs. The
 app's README gives the install order the workflow needs (root `npm ci`, `npm run setup`, then
 `npm run check:all`).
 
@@ -187,8 +189,9 @@ In `server/`:
 The servers answer the same contract (`/api/health`, `/api/version`, the noindex header, the `PORT`
 rule, serving the front end), so the front end and the deploy do not change. Compose a scratch app
 with the other server at the version in `.template.json`, then take its `server/`, its root
-`package.json` scripts (`setup`, `dev:server`, `build`, `start`, `check:server`) and its
-`Dockerfile`, and move your API code across.
+`package.json` scripts (`setup:server`, `dev:server`, `build:server`, `build` for the server's web
+root it copies the front end into, `start`, `check:server`) and its `Dockerfile`, and move your API
+code across.
 
 ### prerender → dynamic
 

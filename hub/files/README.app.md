@@ -84,6 +84,19 @@ default identities, so the escape hatch is the same Cloud Build run by hand (the
 
 Idle cost is near zero — Cloud Run scales to zero and bills only while handling a request.
 
+## The base images
+
+The `Dockerfile` builds on public base images, each pinned to its exact version and its digest,
+e.g. `node:26.15.0-slim@sha256:…`. The version says which release it is; the digest makes every
+build get exactly that image, even if the tag is republished, so staging and production build on
+the same base.
+
+A pin never moves by itself. Dependabot proposes each newer version or rebuild as a pull request
+once the repo's `.github/dependabot.yml` has a `docker` entry, which the project setup checklist
+adds with the rest of the repo's Dependabot config. To move a pin by hand, `docker pull` the newer
+tag, which prints its digest, and put the tag and digest on every `FROM` line that names that
+image.
+
 ## Version and environment
 
 The app reports its version and environment at `/api/version` (when it has an API) and, outside

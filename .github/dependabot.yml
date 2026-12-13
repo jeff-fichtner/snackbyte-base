@@ -1,14 +1,23 @@
-# Keeps the SHA-pinned actions in .github/workflows/ current: Dependabot rewrites each pin and the
-# release comment beside it when a new release lands. Weekly, against dev, the branch work lands
-# on; the merge gate runs on it like any other change. Minor and patch bumps arrive grouped in one
-# pull request; a major arrives on its own and waits for review, because a major release can change
-# what an action does with the job's token. (Security updates ignore target-branch: GitHub opens
-# them against the default branch.)
+# Keeps two kinds of pins current, weekly, against dev, the branch work lands on:
+#
+# - The SHA-pinned actions in .github/workflows/: Dependabot rewrites each pin and the release
+#   comment beside it when a new release lands. A major arrives on its own and waits for review,
+#   because a major release can change what an action does with the job's token.
+# - The base images of the image recipes in hub/files/ (the Dockerfiles apps get), each pinned to
+#   its exact version and digest: Dependabot moves the tag and digest together. A new major (Node
+#   or .NET) arrives on its own and waits for review: moving to it is a deliberate change. The
+#   merge gate does not build images, so before merging a bump, run `npm run e2e:image`, which
+#   builds and checks every recipe on the new base.
+#
+# Minor and patch bumps of each kind arrive grouped in one pull request. (Security updates ignore
+# target-branch: GitHub opens them against the default branch.)
 #
 # THIS REPO'S OWN CONFIG, like ci-cd.yml beside it: the hub resolver deletes it, because an app's
 # workflow — and the Dependabot config that keeps its pins moving — is installed per repo (see the
 # Cloud Run deploy template's DEPLOY.md, "Pinned actions"). Security updates need no entry here:
-# GitHub opens them for every lockfile in the repo, each template's included.
+# GitHub opens them for every lockfile in the repo, each template's included. The templates'
+# packages get no version-update entry; their base images do, because nothing else would ever move
+# a digest pin.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -18,5 +27,14 @@ updates:
       interval: weekly
     groups:
       actions-minor-and-patch:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+  - package-ecosystem: docker
+    directory: /hub/files
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      images-minor-and-patch:
         patterns: ['*']
         update-types: ['minor', 'patch']

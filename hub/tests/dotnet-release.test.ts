@@ -1,5 +1,6 @@
-// The C# server's .NET release is one setting, the SDK version in its global.json. The image recipe
-// the hub gives a C# app names the same release for its SDK and runtime images.
+// The C# server's .NET release is the SDK version in its global.json. The image recipe the hub gives
+// a C# app builds and runs on that release: its SDK and runtime images' versions share its major
+// and minor.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,10 +19,12 @@ describe('the .NET release', () => {
   });
 
   it('is the release the C# image recipe builds and runs on', () => {
-    expect(/^ARG DOTNET_RELEASE=(.+)$/m.exec(dockerfile)?.[1]).toBe(release);
-    const images = [...dockerfile.matchAll(/^FROM mcr\.microsoft\.com\/dotnet\/(\S+)/gm)].map(
-      (match) => match[1],
-    );
-    expect(images).toEqual(['sdk:${DOTNET_RELEASE}', 'aspnet:${DOTNET_RELEASE}']);
+    const images = [
+      ...dockerfile.matchAll(/^FROM mcr\.microsoft\.com\/dotnet\/(\w+):(\d+\.\d+)\.\d+@/gm),
+    ].map((match) => [match[1], match[2]]);
+    expect(images).toEqual([
+      ['sdk', release],
+      ['aspnet', release],
+    ]);
   });
 });

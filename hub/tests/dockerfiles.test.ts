@@ -32,18 +32,13 @@ describe.each(recipes)('hub/files/%s', (recipe) => {
     expect(text).toMatch(/COPY environments\.json/);
   });
 
-  it('pins every base image: an exact version, or for .NET the release the server targets', () => {
-    // The .NET images follow DOTNET_RELEASE, the release in the server's global.json (a major and
-    // minor, e.g. 11.0); their tags take that release's newest patch. Every other image is exact.
+  it('pins every base image to an exact version and its digest', () => {
+    // The tag says which version; the digest makes the build get exactly that image, even if the
+    // tag is later republished. Dependabot moves both together.
     const froms = [...text.matchAll(/^FROM (\S+)/gm)].map((m) => m[1]);
     expect(froms.length).toBeGreaterThan(1);
     for (const image of froms) {
-      if (image.startsWith('mcr.microsoft.com/dotnet/')) {
-        expect(image).toMatch(/:\$\{DOTNET_RELEASE\}$/);
-        expect(text).toMatch(/^ARG DOTNET_RELEASE=\d+\.\d+$/m);
-      } else {
-        expect(image).toMatch(/:\d+\.\d+\.\d+/);
-      }
+      expect(image).toMatch(/:\d+\.\d+\.\d+(-[a-z0-9.]+)?@sha256:[0-9a-f]{64}$/);
     }
   });
 
@@ -52,6 +47,20 @@ describe.each(recipes)('hub/files/%s', (recipe) => {
     expect(user).toBeDefined();
     expect(user).not.toMatch(/^(root|0)$/);
     expect(text).toMatch(/^ENV PORT=8080$/m);
+  });
+});
+
+describe('the Node base image', () => {
+  // Every recipe builds its web part on Node, so they all name the same Node image: an update moves
+  // them together, and no app builds on a Node its sibling stack has left behind.
+  it('is the same image, version and digest, in every recipe', () => {
+    const nodeImages = recipes.flatMap((recipe) =>
+      [...readFileSync(join(filesDir, recipe), 'utf8').matchAll(/^FROM (node:\S+)/gm)].map(
+        (m) => m[1],
+      ),
+    );
+    expect(nodeImages.length).toBeGreaterThan(1);
+    expect(new Set(nodeImages).size).toBe(1);
   });
 });
 

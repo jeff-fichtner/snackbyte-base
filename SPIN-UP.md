@@ -187,8 +187,9 @@ In `server/`:
 The servers answer the same contract (`/api/health`, `/api/version`, the noindex header, the `PORT`
 rule, serving the front end), so the front end and the deploy do not change. Compose a scratch app
 with the other server at the version in `.template.json`, then take its `server/`, its root
-`package.json` scripts (`setup`, `dev:server`, `build`, `start`, `check:server`) and its
-`Dockerfile`, and move your API code across.
+`package.json` scripts (`setup:server`, `dev:server`, `build:server`, `build` for the server's web
+root it copies the front end into, `start`, `check:server`) and its `Dockerfile`, and move your API
+code across.
 
 ### prerender → dynamic
 

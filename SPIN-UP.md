@@ -19,8 +19,10 @@ confirm `node --version` instead (`nvm` is a shell function and won't be on the 
 node --version   # expect v26.x
 ```
 
-There is nothing to install before resolving. A C# server also needs the .NET 8 SDK
-(`dotnet --list-sdks` shows an `8.0.` line) once you install the composed app.
+There is nothing to install before resolving. A C# server also needs the .NET 11 SDK
+(`dotnet --list-sdks` shows an `11.0.` line) once you install the composed app. An app that must run
+on an older .NET (a client's, say) changes one setting after composing: see the server's README,
+"The .NET release".
 
 > **Not putting this app at the repo root?** The hub assumes the app _is_ the repo. If you're
 > nesting it in a subdirectory of an existing repo, read [SUBDIR-LAYOUT.md](SUBDIR-LAYOUT.md)
@@ -39,7 +41,7 @@ decisions, not preferences with a default — make them deliberately.
 
 - **`node`** — a Node + Express + TypeScript server serves the front end AND an API under `/api`
   (starting with `/api/health` and `/api/version`).
-- **`dotnet`** — a C# server (.NET 8 ASP.NET Core minimal API, tested with xUnit) serves the front
+- **`dotnet`** — a C# server (.NET 11 ASP.NET Core minimal API, tested with xUnit) serves the front
   end AND the API under `/api`, with the same endpoints.
 - **`none`** — no API. A small Node + Express server still serves the built front end; there is
   just no `/api`.
@@ -187,8 +189,9 @@ In `server/`:
 The servers answer the same contract (`/api/health`, `/api/version`, the noindex header, the `PORT`
 rule, serving the front end), so the front end and the deploy do not change. Compose a scratch app
 with the other server at the version in `.template.json`, then take its `server/`, its root
-`package.json` scripts (`setup`, `dev:server`, `build`, `start`, `check:server`) and its
-`Dockerfile`, and move your API code across.
+`package.json` scripts (`setup:server`, `dev:server`, `build:server`, `build` for the server's web
+root it copies the front end into, `start`, `check:server`) and its `Dockerfile`, and move your API
+code across.
 
 ### prerender → dynamic
 

@@ -56,7 +56,7 @@ jobs:
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -107,7 +107,7 @@ jobs:
       # happens here, before the checks.
       - name: Look up this push
         id: lookup
-        uses: jeff-fichtner/snackbyte-release-flow-action@2c896e2f016ddeb695eea36b404cfd093803152b # v1.2.8
+        uses: jeff-fichtner/snackbyte-release-flow-action@d05378e7c5c8276eb5fb20e26c5a8469b93404c2 # v1.2.9
         with:
           mode: lookup
 
@@ -115,7 +115,7 @@ jobs:
       # here and no tag is created. Every check step carries the same condition, so a promotion of
       # an already-released tree skips them all.
       - if: steps.lookup.outputs.released-as == ''
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -139,6 +139,6 @@ jobs:
       # would set package-json).
       - name: Resolve environment and derive version tag
         id: release
-        uses: jeff-fichtner/snackbyte-release-flow-action@2c896e2f016ddeb695eea36b404cfd093803152b # v1.2.8
+        uses: jeff-fichtner/snackbyte-release-flow-action@d05378e7c5c8276eb5fb20e26c5a8469b93404c2 # v1.2.9
         with:
           expect-tag: ${{ steps.lookup.outputs.tag }}

@@ -230,9 +230,9 @@ deploy-cloud-run, then the hub.
 
 ## Phase 6: Polish
 
-- [ ] T055 Run the whole gate and the image check one last time; update quickstart if a command
+- [x] T055 Run the whole gate and the image check one last time; update quickstart if a command
   changed
-- [ ] T056 File the multi-part CI recipe with the release flow (`ops request
+- [x] T056 File the multi-part CI recipe with the release flow (`ops request
   snackbyte-release-flow-action …`), and close #731762 with the research list
 
 ---

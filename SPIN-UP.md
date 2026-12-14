@@ -175,7 +175,8 @@ In `server/`:
 4. In `web/vite.config.ts`, add the dev proxy to the object passed to `defineConfig`:
    `server: { proxy: { '/api': process.env.API_URL } }`, and add `API_URL=http://localhost:8080`
    to the root `.env` (and `API_URL` to its `# config:` line).
-5. Add a server test under `server/tests/app/` (request the app via supertest).
+5. Add a server test under `server/tests/app/`: start the app with `listenLocally` from
+   `server/tests/support/listen.ts` and request it via supertest, as `server-smoke.test.ts` does.
 
 ### A Node API → no API (`node` → `none`)
 

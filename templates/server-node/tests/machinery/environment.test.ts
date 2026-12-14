@@ -11,6 +11,7 @@
 // We mock src/env.generated.ts to stand in for different baked identities.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import request from 'supertest';
+import { close, listenLocally } from '../support/listen.js';
 
 // Mutable baked identity the mock returns; each test sets it before importing the modules.
 let baked = { name: 'local', isPublicFace: false, noindex: true };
@@ -26,9 +27,14 @@ async function freshVersion() {
   vi.resetModules();
   return (await import('../../src/version.js')).version;
 }
-async function freshApp() {
+async function getRootOfFreshApp() {
   vi.resetModules();
-  return (await import('../../src/server.js')).createApp();
+  const server = await listenLocally((await import('../../src/server.js')).createApp());
+  try {
+    return await request(server).get('/');
+  } finally {
+    await close(server);
+  }
 }
 
 const ORIGINAL = { ...process.env };
@@ -68,13 +74,13 @@ describe('environment label (version.ts reports the baked identity)', () => {
 describe('noindex middleware (server.ts reads the baked noindex facet)', () => {
   it('emits X-Robots-Tag: noindex for a baked env whose noindex facet is true (e.g. staging)', async () => {
     baked = { name: 'staging', isPublicFace: false, noindex: true };
-    const res = await request(await freshApp()).get('/');
+    const res = await getRootOfFreshApp();
     expect(res.headers['x-robots-tag']).toBe('noindex');
   });
 
   it('emits no X-Robots-Tag for a public env whose noindex facet is false (production)', async () => {
     baked = { name: 'production', isPublicFace: true, noindex: false };
-    const res = await request(await freshApp()).get('/');
+    const res = await getRootOfFreshApp();
     expect(res.headers['x-robots-tag']).toBeUndefined();
   });
 });

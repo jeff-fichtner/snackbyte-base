@@ -80,10 +80,10 @@ appears in it as a value. When the app needs its first secret, create the 1Passw
 
 The resolver writes `.template.json` at the repo root, recording the template and the version the
 app was made from (the format is `docs/template-stamp.md` in `jeff-fichtner/snackbyte-ops`, which
-reads it):
+reads it). For an app made from v2.0.8:
 
 ```json
-{ "template": "snackbyte-base", "version": "1.5.27" }
+{ "template": "snackbyte-base", "version": "2.0.8" }
 ```
 
 It finds the version rather than guessing it: from the release tag on `HEAD` in a clone of the
@@ -208,7 +208,8 @@ code across.
 
 ### dynamic → prerender
 
-Restore the entry in `web/src/prerender.ts` (`[{ html: 'index.html', element: createElement(App) }]`)
-and the prerender step in `web/scripts/build.mjs`, and put the `<!--app-html-->` placeholder back in
-the root div of `web/index.html` (the prerender step replaces it). Keep prerendered content limited to what's known
-at build time.
+Spin-up removed the prerender pieces from a dynamic app, so take them from `web-react` in the
+template at the version in `.template.json`: `src/prerender.ts` and `scripts/prerender.mjs` into
+`web/`, and the `prerender-only` block of `scripts/build.mjs` into `web/scripts/build.mjs`. Then put
+the `<!--app-html-->` placeholder back in the root div of `web/index.html` (the prerender step
+replaces it). Keep prerendered content limited to what's known at build time.

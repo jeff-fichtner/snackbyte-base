@@ -16,6 +16,9 @@ npm run check:all    # format check + lint + typecheck + env files + tests
 
 ## How it fits
 
+- **Tests.** Vitest runs `tests/` in jsdom. Component tests use React Testing Library, as
+  `tests/app/example.test.tsx` shows: render a component, find what a person sees by its role and
+  name, act on it with `user-event`, then check what changed.
 - **Environment identity.** The build reads `APP_ENV_NAME` and bakes that environment's entry from
   `environments.json` into the bundle: `src/env.ts` for app code, and the version chip, which shows
   on every environment except the public face. With no `APP_ENV_NAME` (local development) it is the

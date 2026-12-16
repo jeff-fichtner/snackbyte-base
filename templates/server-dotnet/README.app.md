@@ -36,6 +36,22 @@ you, alongside the web part.
 - **Version.** `/api/version` reports `APP_VERSION`, `BUILD_GIT_COMMIT` and `BUILD_DATE`, which the
   deploy sets; outside a production host the number is `0.0.0-dev`.
 
+## Adding an endpoint
+
+An endpoint is a handler in its own file under `src/Api`, mapped in `Program.cs`, the way
+`/api/health` is:
+
+1. Write the handler as a static class in `src/Api` (`Health.cs` is the pattern): a record for the
+   body it returns and a static method that returns it. The method takes what it needs as
+   parameters: route values and query strings by name, services such as `AppEnvironment` by type.
+2. Map it in `Program.cs` beside `/api/health`, e.g. `app.MapGet("/api/devices", Devices.List);`,
+   with `app.MapPost` and the others for other methods. For an answer other than 200, return
+   `Results.NotFound(new { error = "..." })`, `Results.Conflict(...)` and the like: the
+   `/api/{**path}` fallback answers an unmapped API path with that same `{ error }` body, and it
+   needs no change for a new endpoint.
+3. Test it in `tests/Api.Tests` the way `EndpointTests.cs` does: start the app with `ApiFactory`,
+   call it with the client it gives, and check the status and the JSON.
+
 ## The .NET release
 
 The server targets one .NET release, set in one place: the SDK `version` in `global.json`

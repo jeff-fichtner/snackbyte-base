@@ -156,6 +156,7 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
         expect(existsSync(join(dir, part, rel)), `${part}/${rel}`).toBe(false);
       }
       expect(existsSync(join(dir, part, 'README.md')), `${part}/README.md`).toBe(true);
+      expect(read(dir, `${part}/README.md`), `${part}/README.md`).not.toContain('APP_NAME');
     }
     expect(existsSync(join(dir, 'server/src/routes'))).toBe(api === 'node');
     expect(existsSync(join(dir, 'server/Api.sln'))).toBe(api === 'dotnet');

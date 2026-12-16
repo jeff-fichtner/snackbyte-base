@@ -21,7 +21,8 @@ template machinery left.
 1. Get the hub's files into your project directory. **Creating the GitHub repo is a later,
    separate step** — this one only needs the tree, so shallow-clone and copy the working files across
    (minus `.git`) rather than reaching for `--template`, which would create the remote now and clone
-   into a new subdirectory.
+   into a new subdirectory. A repo already made with GitHub's "Use this template" works as well:
+   clone it and go on to step 2.
 
 2. **Follow [SPIN-UP.md](./SPIN-UP.md)** — the authoritative, step-by-step handoff (choose, compose,
    install, verify, commit). Start there.

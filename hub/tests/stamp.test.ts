@@ -64,8 +64,9 @@ describe('the template stamp', () => {
     inCopy('clone', (dir) => {
       const git = asRepo(dir);
       for (const t of ['v1.2.0', 'v1.2.10-dev', 'v1.2.5', 'not-a-release']) git('tag', t);
-      const { stamp } = compose(dir, rewriteTo(join(dir, 'unreachable.git')));
+      const { stamp, run } = compose(dir, rewriteTo(join(dir, 'unreachable.git')));
       expect(stamp).toEqual({ template: 'snackbyte-base', version: '1.2.10' });
+      expect(run.stdout).toContain('Wrote .template.json: made from snackbyte-base v1.2.10.');
     });
   });
 

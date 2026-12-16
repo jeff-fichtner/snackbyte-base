@@ -35,5 +35,7 @@ if (problems.length > 0) {
 }
 
 console.log(
-  `check:env OK: ${envFiles.length} tracked env file(s) hold only op:// references and declared config.`,
+  envFiles.length === 0
+    ? 'check:env: no tracked env file in this folder, so nothing to check.'
+    : `check:env OK: ${envFiles.length} tracked env file(s) hold only op:// references and declared config.`,
 );

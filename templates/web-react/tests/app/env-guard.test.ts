@@ -228,4 +228,11 @@ describe('scripts end to end', () => {
     expect(passing.status).toBe(0);
     expect(passing.stdout).toContain('check:env OK: 2 tracked env file(s)');
   });
+
+  it('check-env says there was nothing to check when the folder tracks no env file', () => {
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    const run = spawnSync('node', [checkEnvScript], { cwd: dir, encoding: 'utf8' });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('no tracked env file in this folder, so nothing to check');
+  });
 });

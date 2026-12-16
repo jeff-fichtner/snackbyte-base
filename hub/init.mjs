@@ -12,7 +12,11 @@
  * that belong to the combination at its root: package.json (the version line and the scripts that
  * set up, develop, build, start and check every part), the one .env and environments.json every part
  * reads, the Dockerfile for its server, the deploy files, its README and .template.json.
+ *
+ * In a git repository it stages everything it changed in the app's folder and commits nothing: the
+ * app's env-file check reads git's list of tracked files, which must match the composed app.
  */
+import { spawnSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFlags, plan } from './lib/plan.mjs';
@@ -33,6 +37,28 @@ compose(root, composition, version);
 const { name, parts } = composition;
 const server = parts.find((p) => p.role === 'server');
 console.log(`Composed "${name}": ${parts.map((p) => `${p.role} ${p.option}`).join(', ')}.`);
+
+const inRepo =
+  spawnSync('git', ['rev-parse', '--is-inside-work-tree'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).stdout?.trim() === 'true';
+if (inRepo) {
+  const add = spawnSync('git', ['add', '-A', '--', '.'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  if (add.status !== 0) {
+    console.error(`Composed, but staging the spin-up in git failed:\n${add.stderr}`);
+    process.exit(1);
+  }
+  console.log('Staged the spin-up in git; nothing is committed.');
+} else {
+  console.warn(
+    "Note: this folder is not a git repository. The checks read git's list of files, so run\n" +
+      '      `git init && git add -A` here before `npm run check:all`.',
+  );
+}
 if (version === null) {
   console.warn(
     `Note: could not tell which ${TEMPLATE} version this repo was made from (${why}).\n` +
@@ -43,7 +69,7 @@ console.log('');
 console.log('Next:');
 console.log('  1. Install every part:  npm ci && npm run setup');
 console.log('  2. Verify:              npm run check:all  &&  npm run dev');
-console.log('  3. Commit this spin-up.');
+console.log('  3. Commit this spin-up (it is staged: review it with `git status`).');
 console.log('  4. This app ships no CI workflow. Add the release flow at the release-flow step of');
 console.log("     project-setup's SETUP-CHECKLIST.md; CONSUMING.md in");
 console.log('     jeff-fichtner/snackbyte-release-flow-action owns its wiring (Recipe A plus');

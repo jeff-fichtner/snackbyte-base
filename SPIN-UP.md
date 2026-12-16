@@ -110,6 +110,10 @@ constitution — is a later step in your project setup checklist, not part of th
 
 ## 3. Install and verify
 
+The resolver staged what it changed in git and committed nothing, because the env-file check reads
+git's list of tracked files. In a folder that is not a git repository yet, run `git init && git add -A`
+first.
+
 ```bash
 npm ci              # the root (no dependencies of its own)
 npm run setup       # every part's dependencies

@@ -16,7 +16,9 @@ import { resolveBuildEnv } from './scripts/resolve-env.mjs';
 // build hides the chip (prod); a non-public-face build (e.g. staging, or local dev's `local`
 // identity) shows it. Nothing overrides it: the resolved isPublicFace is the single source, and any
 // server built from the same manifest entry reports the same environment.
+// SPINUP:prerender-only:start
 // scripts/prerender.mjs MUST read these identically or prerender and hydration disagree.
+// SPINUP:prerender-only:end
 const isBuildServer = process.env.CI === 'true';
 const buildEnv = resolveBuildEnv();
 const versionDefines = {

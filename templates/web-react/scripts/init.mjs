@@ -68,7 +68,11 @@ function edit(rel, change) {
 
 // Render strategy.
 resolveMarkers('scripts/build.mjs', 'prerender-only', render === 'prerender');
+resolveMarkers('vite.config.ts', 'prerender-only', render === 'prerender');
 if (render === 'dynamic') {
+  edit('index.html', (text) =>
+    text.replace('<div id="root"><!--app-html--></div>', '<div id="root"></div>'),
+  );
   rmSync(path('src/prerender.ts'), { force: true });
   rmSync(path('scripts/prerender.mjs'), { force: true });
   rmSync(path('tests/machinery/prerender.test.ts'), { force: true });

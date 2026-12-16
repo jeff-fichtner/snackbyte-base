@@ -80,7 +80,11 @@ export function compose(root, { name, parts }, version) {
     ]) {
       rmSync(resolve(dir, rel), { recursive: true, force: true });
     }
-    if (manifest.appReadme) renameSync(resolve(dir, manifest.appReadme), resolve(dir, 'README.md'));
+    if (manifest.appReadme) {
+      const readme = resolve(dir, 'README.md');
+      renameSync(resolve(dir, manifest.appReadme), readme);
+      writeFileSync(readme, readFileSync(readme, 'utf8').replaceAll('APP_NAME', name));
+    }
     for (const rel of ['package.json', 'package-lock.json']) {
       const file = resolve(dir, rel);
       if (!existsSync(file)) continue;

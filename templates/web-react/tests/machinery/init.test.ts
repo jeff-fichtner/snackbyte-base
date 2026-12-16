@@ -52,7 +52,11 @@ describe.each([
     if (render === 'prerender') {
       expect(root).toContain('<main');
       expect(existsSync(join(dir, 'src/prerender.ts'))).toBe(true);
+      expect(readFileSync(join(dir, 'index.html'), 'utf8')).toContain('<!--app-html-->');
+      expect(readFileSync(join(dir, 'vite.config.ts'), 'utf8')).toContain('scripts/prerender.mjs');
     } else {
+      expect(readFileSync(join(dir, 'index.html'), 'utf8')).toContain('<div id="root"></div>');
+      expect(readFileSync(join(dir, 'vite.config.ts'), 'utf8')).not.toContain('prerender.mjs');
       expect(root).not.toContain('<main');
       expect(existsSync(join(dir, 'src/prerender.ts'))).toBe(false);
       expect(existsSync(join(dir, 'scripts/prerender.mjs'))).toBe(false);

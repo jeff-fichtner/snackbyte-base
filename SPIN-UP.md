@@ -209,5 +209,6 @@ code across.
 ### dynamic → prerender
 
 Restore the entry in `web/src/prerender.ts` (`[{ html: 'index.html', element: createElement(App) }]`)
-and the prerender step in `web/scripts/build.mjs`. Keep prerendered content limited to what's known
+and the prerender step in `web/scripts/build.mjs`, and put the `<!--app-html-->` placeholder back in
+the root div of `web/index.html` (the prerender step replaces it). Keep prerendered content limited to what's known
 at build time.

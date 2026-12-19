@@ -1,8 +1,8 @@
 <Project>
 
   <!--
-    The .NET release is one setting: the SDK version in global.json. Its major.minor (11.0 for
-    11.0.100) is the release. The target framework and the test host's version follow from it here;
+    The .NET release is one setting: the SDK version in global.json. Its major.minor (10.0 for
+    10.0.100) is the release. The target framework and the test host's version follow from it here;
     see the README, "The .NET release".
   -->
   <PropertyGroup>
@@ -31,7 +31,7 @@
 
   <!-- A global.json without an SDK version leaves no release to target: stop, naming the setting. -->
   <Target Name="CheckDotnetRelease" BeforeTargets="_GenerateRestoreProjectPathWalk;_CheckForInvalidConfigurationAndPlatform">
-    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(DotnetRelease)', '^\d+\.\d+$'))" Text="global.json names no SDK version (sdk.version, e.g. 11.0.100); the .NET release is read from it." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(DotnetRelease)', '^\d+\.\d+$'))" Text="global.json names no SDK version (sdk.version, e.g. 10.0.100); the .NET release is read from it." />
   </Target>
 
 </Project>

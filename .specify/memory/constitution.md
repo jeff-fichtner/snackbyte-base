@@ -1,6 +1,20 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 3.0.2 → 3.0.3 (2026-12-18)
+Bump rationale: PATCH — the Technology Stack's .NET release. Every Snackbyte .NET project, the C#
+  server template included, is on one long-support release, .NET 10, and moves to .NET 12 together
+  (Jeff, 2026-12-18). It replaces the 3.0.1 rule, "the newest .NET release, moving to each new one":
+  .NET 11 is supported no longer than .NET 10 (both end November 2028), and the mobile template's
+  StellarUI is built for .NET 10. No principle changes.
+Modified sections: Technology Stack (C# server template line)
+Propagated to: templates/server-dotnet (global.json, Directory.Build.props, READMEs), the hub's
+  .NET image recipe and registry, README.md, SPIN-UP.md. Not propagated: specs 001–006 record the
+  release they were built on.
+Follow-up TODOs: none.
+
+Previous report (3.0.1 → 3.0.2) follows.
+
 Version change: 3.0.1 → 3.0.2 (2026-12-12)
 Bump rationale: PATCH — the runtime pin moves from Node 24 LTS to Node 26 LTS (Jeff, 2026-10-31,
   request #575d6a; Node 26.13.0 became LTS on 2026-10-28). No principle changes meaning.
@@ -255,8 +269,9 @@ The templates' stacks are fixed (deviation requires a constitution amendment):
   (typescript-eslint) + Prettier, Node 26 LTS.
 - **Node server template**: TypeScript, Express, Vitest, ESLint + Prettier, Node 26 LTS.
   Also serves an app with no API (its API removed at spin-up).
-- **C# server template**: C# on the newest .NET release (.NET 11 today), ASP.NET Core minimal API,
-  xUnit, `dotnet format`.
+- **C# server template**: C# on the long-support .NET release (.NET 10 today), ASP.NET Core
+  minimal API, xUnit, `dotnet format`. Every Snackbyte .NET project is on that one release and moves
+  to the next long-support release (.NET 12) together; none uses a short-support release.
 - **The hub and composed apps' root scripts**: Node (`.mjs`, built-ins only).
 - **Host**: Google Cloud Platform — Cloud Run (the default deploy template), Artifact
   Registry for images.
@@ -301,4 +316,4 @@ conflicts, the constitution wins.
   justification. The stack in Technology Stack is fixed — changing it is an amendment,
   not a per-app decision.
 
-**Version**: 3.0.2 | **Ratified**: 2026-05-31 | **Last Amended**: 2026-12-12
+**Version**: 3.0.3 | **Ratified**: 2026-05-31 | **Last Amended**: 2026-12-18

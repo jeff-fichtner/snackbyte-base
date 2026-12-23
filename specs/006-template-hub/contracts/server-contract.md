@@ -30,7 +30,9 @@ and `BUILD_DATE` is missing. A build made for none reports `0.0.0-dev`, `dev` an
 A refused input's `error` in the Python server names the field by where it is, then says why:
 `query.severity: Input should be 'Low' or 'High'`, `path.number: ...`, `body.owner.city: ...`, or
 `body: ...` for the body as a whole. Several problems are joined with `; `, and the refused value is
-not repeated. The Node and C# templates ship no endpoint that takes input and no answer for one.
+not repeated. The other servers have no such rule: the C# server answers input it cannot bind with
+the framework's own `400` and an empty body, and the Node server checks only what an endpoint's own
+code checks.
 
 With no API (server-node `--api=no`), `/api/...` is not special: it falls through to `index.html`.
 

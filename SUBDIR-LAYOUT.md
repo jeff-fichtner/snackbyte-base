@@ -47,6 +47,12 @@ nested:
 - `.specify/`, `.claude/`, `specs/` — Spec Kit and agent context belong at the repo root,
   one set per repo. Don't nest a second copy under `<app>/`.
 
+Keep `.template.json`. The resolver writes it at the root of the throwaway tree, so the copy puts it
+at `<app>/.template.json`, and it stays there: it is the app's stamp, recording the template and the
+version the app was made from. In a repo holding several apps, each app has its own. When the app
+later ports changes from a newer template version, bump `<app>/.template.json` in the same change,
+not a `.template.json` at the repo root.
+
 After copying, `cd <app>` and run `npm ci && npm run setup` there.
 
 ## CI: the workflow lives at the repo root, pointed into `<app>/`
@@ -88,6 +94,7 @@ too.
 
 - [ ] App tree copied into `<app>/`; `.git`, `.github/`, `.specify/`, `.claude/`, `specs/`,
       `node_modules` excluded.
+- [ ] `<app>/.template.json` present, with this template and version.
 - [ ] `npm ci && npm run setup` run from `<app>/`.
 - [ ] Release-flow workflow created at the **repo root** and made subdirectory-aware, per
       "Consuming from a subdirectory" in the Action's `CONSUMING.md`.

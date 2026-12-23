@@ -38,7 +38,7 @@ tag means "passed checks and deployed to the public-face (production) environmen
 `environments.json`** (then create/push its branch) — the derivation, the workflow, the chip,
 the noindex header, and the baked identity all pick it up; only the per-app deploy job needs
 the new environment wired: its entry in the job's `environment:` map, its service/host and its
-runtime SA (see "Adding a staging environment" below). The environment an image belongs to is
+runtime SA (for staging, see "The staging environment" below). The environment an image belongs to is
 **baked at build time** (immutable, like a serial number), so `/api/version` reports the
 environment the image was built for and the frontend and server never disagree.
 
@@ -299,35 +299,27 @@ local submit; it's populated only by submitting from a **connected repo** with `
 
 ---
 
-## Adding a staging environment (per app)
+## The staging environment (this app's half)
 
-Staging is **a second deploy of the same app, off the `dev` branch, to a second Cloud Run service
-on the same load balancer** — production on `<app>.snackbyte.io`, staging on
-`<app>.snackbyte.dev`. The branch + the derived `-dev` tag already drive it (no change to the app);
-this is the per-app GCP wiring. One global LB serves **both TLDs** — the cert-map (`GCP-SETUP.md` §5) holds
-hostnames across both, host-rules route each. No second LB, no second IP, **~$0 added**.
+Staging is **a second deploy of the same app, off the `dev` branch, to a second Cloud Run service**
+(`<service>-staging`) behind the same load balancer: production on `<app>.snackbyte.io`, staging on
+`<app>.snackbyte.dev`. The branch and the derived `-dev` tag already drive it, with no change to
+the app.
 
-Per app, in addition to its production wiring:
+**Standing it up in GCP** (the runtime identity, the invoker grant, the load balancer, TLS, DNS) is
+**"Adding a staging environment to an app"** in `GCP-SETUP.md` in the `project-setup` repo, followed
+once per app.
 
-1. **Cloud Run** — deploy a second service `<service>-staging`. Lock ingress to
-   `internal-and-cloud-load-balancing` **and** bind `allUsers run.invoker` (`GCP-SETUP.md` §4 — both, or the LB
-   403s). The `deploy` job passes `APP_ENV_NAME=staging` (the build resolves `isPublicFace:false`
-   - `noindex:true` from `environments.json` and bakes them — chip shown, no-index); `NODE_ENV`
-     stays `production` so the real version is read.
-2. **Load balancer** — add a serverless NEG → backend for `<service>-staging`, a host-rule for
-   `<app>.snackbyte.dev` on the existing URL map. (The flagship is typically the url-map's
-   _default_ service; sibling apps are explicit host-rules.)
-3. **TLS** — covered by the `*.snackbyte.dev` wildcard cert-map entry (`GCP-SETUP.md` §5); no per-app cert work.
-4. **DNS** — one `A` record `<app>.snackbyte.dev → <LB-IP>` (the same LB IP as prod), TTL 600.
-5. **WIF / SAs** — reuse the existing pool/provider + `<deployer-SA>` for the _deploy_ identity.
-   The _runtime_ identity is not shared: create `<service>-stg-runtime` (short token — the id is
-   capped at 30 characters) per `GCP-SETUP.md`
-   §"Runtime identity", grant it only what staging actually reads (per database, per secret, per
-   bucket — never a project-wide role beyond `roles/logging.logWriter`), and grant
-   `<deployer-SA>` `roles/iam.serviceAccountUser` on it so the deploy may run the service as it.
-   Staging and production never share a runtime SA. Where `<deployer-SA>` is bound per GitHub
-   environment, `staging` needs its own environment, branch rule and binding before the first push
-   to `dev`; without them GCP refuses the deploy after the tag is already pushed.
+This app's half is what the `deploy` job passes and what the build does with it:
+
+- **`APP_ENV_NAME=staging`.** The job takes the name from `environments.json` and passes it as
+  `_APP_ENV_NAME`; the build resolves staging's facets (`isPublicFace: false`, `noindex: true`) from
+  the same file and bakes them: chip shown, not indexed. `NODE_ENV` stays `production`, so the real
+  version is read.
+- **The GitHub environment `staging`**, which the job's `environment:` line names. Where
+  `<deployer-SA>` is bound per GitHub environment, `staging` needs its own environment, branch rule
+  and binding before the first push to `dev`; without them GCP refuses the deploy after the tag is
+  already pushed.
 
 ### What the app reports
 

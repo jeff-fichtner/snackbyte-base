@@ -65,6 +65,7 @@ const ENDINGS = {
 describe.each([
   { api: 'node', template: 'server-node', vitePort: 8276, apiPort: 8277 },
   { api: 'dotnet', template: 'server-dotnet', vitePort: 8278, apiPort: 8279 },
+  { api: 'python', template: 'server-python', vitePort: 8280, apiPort: 8281 },
 ])('npm run dev (--api=$api)', ({ api, template, vitePort, apiPort }) => {
   let dir: string | undefined;
   let started: Running[] = [];

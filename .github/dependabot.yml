@@ -5,9 +5,10 @@
 #   because a major release can change what an action does with the job's token.
 # - The base images of the image recipes in hub/files/ (the Dockerfiles apps get), each pinned to
 #   its exact version and digest: Dependabot moves the tag and digest together. A new major (Node
-#   or .NET) arrives on its own and waits for review: moving to it is a deliberate change. The
-#   merge gate does not build images, so before merging a bump, run `npm run e2e:image`, which
-#   builds and checks every recipe on the new base.
+#   or .NET) arrives on its own and waits for review: moving to it is a deliberate change. .NET
+#   moves only to long-term support releases, so the `ignore` entry below skips 11. The merge gate
+#   does not build images, so before merging a bump, run `npm run e2e:image`, which builds and
+#   checks every recipe on the new base.
 #
 # Minor and patch bumps of each kind arrive grouped in one pull request. (Security updates ignore
 # target-branch: GitHub opens them against the default branch.)
@@ -38,3 +39,8 @@ updates:
       images-minor-and-patch:
         patterns: ['*']
         update-types: ['minor', 'patch']
+    # .NET 11 is a standard-term support release, so the C# server stays on 10, whose updates still
+    # arrive, until 12, the next long-term one.
+    ignore:
+      - dependency-name: 'dotnet/*'
+        versions: ['>= 11, < 12']

@@ -15,6 +15,8 @@ cannot tell which server it has:
 - Serves the built web app from `wwwroot` beside the built server, with `index.html` for any path
   that is not a file or a route. An unknown path under `/api` answers 404
   (`{ "error": "Not found" }`), not the page.
+- Input an endpoint's types refuse (query, path or body) answers 422 with
+  `{ "error": "<which field and why>" }`.
 - The environment is baked at build: `APP_ENV_NAME` names an entry in `environments.json` (this
   folder's, or the app root's one folder up); a name the manifest does not list fails the build.
 - A server built for an environment starts only with the version, commit and date its deploy sets

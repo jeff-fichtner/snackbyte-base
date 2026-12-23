@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as RoutingError
@@ -37,6 +38,23 @@ class WebApp(StaticFiles):
             if error.status_code != 404:
                 raise
             return await super().get_response("index.html", scope)
+
+
+def describe_refusal(refusal: RequestValidationError) -> str:
+    """Which part of the request each problem is in, and why it was refused.
+
+    ``query.severity: Input should be 'Low' or 'High'``, with ``; `` between problems. The refused
+    value stays out of it: it may be a secret.
+    """
+    problems = []
+    for problem in refusal.errors():
+        place, why = problem["loc"], problem["msg"]
+        # A body that is not JSON has no fields: its place is the character reading stopped at.
+        if problem["type"] == "json_invalid" and isinstance(place[-1], int):
+            why = f"{why} at character {place[-1]}: {problem['ctx']['error']}"
+            place = place[:-1]
+        problems.append(f"{'.'.join(map(str, place))}: {why}")
+    return "; ".join(problems)
 
 
 def create_app(
@@ -71,11 +89,18 @@ def create_app(
             request.scope["path"] = path.rstrip("/")
         return await call_next(request)
 
-    # Every error is answered as {"error": "..."}: what an endpoint raises as an HTTPException, and
-    # what the framework itself raises (a RoutingError, which HTTPException extends).
+    # Every error is answered as {"error": "..."}: what an endpoint raises as an HTTPException, what
+    # the framework itself raises (a RoutingError, which HTTPException extends), and input that does
+    # not fit the types an endpoint declares.
     @app.exception_handler(RoutingError)
     async def answer_error(request: Request, error: RoutingError) -> JSONResponse:
         return JSONResponse({"error": error.detail}, error.status_code, error.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def answer_refused_input(
+        request: Request, refusal: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse({"error": describe_refusal(refusal)}, 422)
 
     # HEAD too: uptime monitors ask with it.
     @app.api_route("/api/health", methods=["GET", "HEAD"])

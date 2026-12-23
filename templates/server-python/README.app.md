@@ -53,7 +53,12 @@ An endpoint is a function in its own module under `api/`, given a route in `api/
    above it does: `@app.get("/api/devices")`, with `@app.post` and the others for other methods. For
    an error, `raise HTTPException(404, "No such device")`: the client gets that status and
    `{ "error": "No such device" }`, the body an unknown API path gets.
-3. Test it in `tests/` the way `test_api.py` does: start the app with `start`, call it with the
+3. Declare what it takes as typed parameters: the path, the query string and the body. Input that
+   does not fit is refused before the function runs, with a 422 whose `error` says which field and
+   why: `{ "error": "query.severity: Input should be 'Low' or 'High'" }`. The name starts with
+   `path`, `query` or `body`, a field inside a body is `body.owner.city`, and `; ` separates several
+   problems.
+4. Test it in `tests/` the way `test_api.py` does: start the app with `start`, call it with the
    client it gives, and check the status and the JSON.
 
 `api/app.py` is the only module that uses the web framework.

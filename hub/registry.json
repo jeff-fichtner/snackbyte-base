@@ -23,6 +23,11 @@
           "hasApi": true,
           "summary": "the server: C# on .NET 10, an ASP.NET Core minimal API tested with xUnit; serves the web build and the API under /api"
         },
+        "python": {
+          "template": "server-python",
+          "hasApi": true,
+          "summary": "the server: Python 3.14 + FastAPI, managed with uv and tested with pytest; serves the web build and the API under /api"
+        },
         "none": {
           "template": "server-node",
           "hasApi": false,

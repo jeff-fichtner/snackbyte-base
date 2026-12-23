@@ -70,6 +70,16 @@ describe('the spin-up in git', () => {
     });
   });
 
+  it('leaves behind a Python environment installed before composing', () => {
+    inScratch('venv', (dir) => {
+      mkdirSync(join(dir, 'templates/server-python/.venv'));
+      const run = runInit(dir, ['--api=python', '--render=dynamic', '--name=demo'], offline);
+      expect(run.status, run.stderr).toBe(0);
+      expect(existsSync(join(dir, 'server/pyproject.toml'))).toBe(true);
+      expect(existsSync(join(dir, 'server/.venv'))).toBe(false);
+    });
+  });
+
   it('says to make a repository first when the folder is not one', () => {
     inScratch('plain', (dir) => {
       const run = runInit(dir, CHOICES, offline);

@@ -77,6 +77,8 @@ export function compose(root, { name, parts }, version) {
       'README.md',
       '.env',
       'environments.json',
+      // A Python environment installed before the folder moved: its commands hold the old path.
+      '.venv',
     ]) {
       rmSync(resolve(dir, rel), { recursive: true, force: true });
     }

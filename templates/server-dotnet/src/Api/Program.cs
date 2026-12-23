@@ -8,6 +8,7 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{Port.Read(Environment.GetEnvironmentVa
 // Resolved now, not on first use, so a build for an environment the manifest does not list stops
 // the server at startup instead of on its first request.
 builder.Services.AddSingleton(AppEnvironment.FromBuild());
+builder.Services.AddRefusedInput();
 
 var app = builder.Build();
 
@@ -23,6 +24,9 @@ app.Use(async (context, next) =>
 
     await next(context);
 });
+
+// Input an endpoint cannot take is answered with the { error } body every other error has.
+app.UseRefusedInput();
 
 app.MapGet("/api/health", Health.Get);
 app.MapGet("/api/version", (AppEnvironment environment, IHostEnvironment host) =>

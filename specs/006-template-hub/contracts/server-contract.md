@@ -11,6 +11,7 @@ server-node, server-dotnet and server-python all meet it; their tests assert it.
 | `GET /api/version` (with an API) | `200`, JSON `{ "number", "commit", "buildDate", "environment" }` |
 | `GET /` and any path that is not a file or a route | the web build's `index.html` (single-page fallback) |
 | an unknown `/api/...` path (with an API) | `404`, JSON `{ "error": "Not found" }` |
+| a query, path or body value the endpoint's declared types refuse (server-dotnet) | `400`, JSON `{ "error": "<where.field: why>" }` |
 | a file in the web build | that file |
 | every response, when the baked environment has `noindex: true` | header `X-Robots-Tag: noindex` |
 
@@ -25,6 +26,16 @@ profile). In the image both report `APP_VERSION`; a local root `start` reports `
 The Python server's notion of a production run is a build made for an environment (`APP_ENV_NAME`
 set). It has no fallback there: startup fails naming whichever of `APP_VERSION`, `BUILD_GIT_COMMIT`
 and `BUILD_DATE` is missing. A build made for none reports `0.0.0-dev`, `dev` and `dev`.
+
+A refused input's `error` in the C# server names where the value was sent, then the field, then why:
+`query.limit: Input should be a valid Int32`, `path.number: ...`, `body.owner.floor: Field required`,
+or `body: ...` for the body as a whole; a header an endpoint declares is named the same way. It names
+the first parameter refused, and every required property missing from one object of a body, joined
+with `; `. The refused value itself is left out, though a reason can quote part of it. The status is
+the framework's own, in every host environment. Three refusals are not in this shape: a value a route
+constraint refuses (`{number:int}`) and a body of another media type match no endpoint, so they are
+the `404` of an unknown path, and a body that cannot be read off the connection, one over the
+server's size limit (`413`) for example, has an empty body.
 
 With no API (server-node `--api=no`), `/api/...` is not special: it falls through to `index.html`.
 

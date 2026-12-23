@@ -49,7 +49,18 @@ An endpoint is a handler in its own file under `src/Api`, mapped in `Program.cs`
    `Results.NotFound(new { error = "..." })`, `Results.Conflict(...)` and the like: the
    `/api/{**path}` fallback answers an unmapped API path with that same `{ error }` body, and it
    needs no change for a new endpoint.
-3. Test it in `tests/Api.Tests` the way `EndpointTests.cs` does: start the app with `ApiFactory`,
+3. Give what it takes the types it must have. Input that does not fit is refused before the method
+   runs, with a 400 whose `error` says which field and why:
+   `{ "error": "query.limit: Input should be a valid Int32" }`. The name starts with where the value
+   was sent (`path`, `query`, `body` or `header`), and a field inside a body is `body.owner.floor`.
+   Only the first parameter refused is named. The reason can quote part of what was sent.
+   - Leave a route value's type to the parameter (`/api/devices/{number}`, `int number`): a constraint
+     in the route (`{number:int}`) makes a value that does not fit an unmapped path, a 404.
+   - A field the body must hold is a `required` property; one left out is otherwise its type's
+     default.
+   - `RefusedInput.cs` writes these answers. A body over the server's size limit is a 413 with no body,
+     and one sent as another media type than the endpoint takes is the 404 of an unmapped path.
+4. Test it in `tests/Api.Tests` the way `EndpointTests.cs` does: start the app with `ApiFactory`,
    call it with the client it gives, and check the status and the JSON.
 
 ## The .NET release

@@ -37,10 +37,10 @@ tag means "passed checks and deployed to the public-face (production) environmen
 `vX.Y.Z-dev` means "…to staging." **Adding an environment is a one-row edit to
 `environments.json`** (then create/push its branch) — the derivation, the workflow, the chip,
 the noindex header, and the baked identity all pick it up; only the per-app deploy job needs
-the new environment wired: its entry in the job's `environment:` map, and its service/host (see
-"Adding a staging environment" below). The environment an image belongs to is **baked at build
-time** (immutable, like a serial number), so `/api/version` reports the environment the image was
-built for and the frontend and server never disagree.
+the new environment wired: its entry in the job's `environment:` map, its service/host and its
+runtime SA (see "Adding a staging environment" below). The environment an image belongs to is
+**baked at build time** (immutable, like a serial number), so `/api/version` reports the
+environment the image was built for and the frontend and server never disagree.
 
 ## Versioning and the release flow — owned by the Action
 
@@ -159,14 +159,12 @@ one hand-assembly step, so don't change these six load-bearing lines (the **atta
    token — `<service>-prod-runtime` / `<service>-stg-runtime` — which fits up to a 19-character
    app name. Check the length before creating the account: `gcloud` rejects an over-long id, but
    only at create time, long after this file was wired.
-6. **`environment:`** — the GitHub environment the job runs in, mapped from the branch to the same
-   name `environments.json` gives it. It decides the subject of the token the job presents to GCP
-   (`repo:<owner>/<repo>:environment:<name>`), so `<deployer-SA>` can be bound to that subject
-   instead of to the whole repository. A repository binding lets a workflow on any branch act as
-   the deployer; an environment binding lets only a job in that environment, and the environment's
-   own deployment-branch rule says which branch may run one. A branch the map does not name
-   has no environment to run in, so it never gets that subject. The binding is part of Workload
-   Identity Federation, `GCP-SETUP.md` §2.
+6. **`environment:`** — the GitHub environment the job runs in, mapped from the branch to the name
+   `environments.json` gives it. GitHub puts it in the subject of the token the job presents to
+   GCP, which is what lets `<deployer-SA>` be bound to one environment instead of to the whole
+   repository. The line narrows nothing by itself. The binding, and the rule naming the branch that
+   may use each environment (GitHub creates an environment without one), belong to the project's
+   Workload Identity setup, which `GCP-SETUP.md` owns.
 
 ```yaml
 deploy:
@@ -174,8 +172,9 @@ deploy:
   needs: version-and-tag
   if: github.event_name == 'push' && needs.version-and-tag.outputs.tag != ''
   runs-on: ubuntu-latest
-  # branch → environment name, as environments.json has it. GitHub reads this before any step runs,
-  # so it cannot come from the manifest: a new environment is a row there AND an entry here.
+  # branch → environment name, as environments.json has it. GitHub reads this before any of the
+  # job's steps run, so the step that reads the manifest is too late to set it: a new environment
+  # is a row there AND an entry here.
   environment: ${{ fromJSON('{"main":"production","dev":"staging"}')[github.ref_name] }}
   permissions: { contents: read, id-token: write } # id-token for WIF
   env:
@@ -326,7 +325,9 @@ Per app, in addition to its production wiring:
    §"Runtime identity", grant it only what staging actually reads (per database, per secret, per
    bucket — never a project-wide role beyond `roles/logging.logWriter`), and grant
    `<deployer-SA>` `roles/iam.serviceAccountUser` on it so the deploy may run the service as it.
-   Staging and production never share a runtime SA.
+   Staging and production never share a runtime SA. Where `<deployer-SA>` is bound per GitHub
+   environment, `staging` needs its own environment, branch rule and binding before the first push
+   to `dev`; without them GCP refuses the deploy after the tag is already pushed.
 
 ### What the app reports
 

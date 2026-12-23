@@ -34,12 +34,13 @@ whatever the server is written in: every app's `Dockerfile` takes the same build
 listens on `PORT`, so nothing here depends on the stack.
 No manual version bump, no commit pushed back to the branch, no long-lived secret. A `vX.Y.Z`
 tag means "passed checks and deployed to the public-face (production) environment";
-`vX.Y.Z-dev` means "…to staging." **Adding an environment is a one-row edit to
-`environments.json`** (then create/push its branch) — the derivation, the chip, the noindex
-header, and the baked identity all pick it up. `release.yml` needs the new environment wired: its
+`vX.Y.Z-dev` means "…to staging." **Adding an environment starts with one row in
+`environments.json`** — the derivation, the chip, the noindex header, and the baked identity all
+pick it up from there. `release.yml` needs it wired too, before its branch is created and pushed: its
 branch in the push trigger's `branches:` (a push to a branch not listed there runs nothing), and,
-in the per-app deploy job, its entry in the `environment:` map, its service/host and its entry in
-the runtime SA map (for staging, see "The staging environment" below). The
+in the per-app deploy job, its entry in the `environment:` map and its entry in the runtime SA map
+(for staging, see "The staging environment" below). Its service name needs no entry: the job builds
+it, `<service>-<name>` for every environment that is not the public face. The
 environment an image belongs to is **baked at build time** (immutable, like a serial number), so
 `/api/version` reports the environment the image was built for and the frontend and server never
 disagree.
@@ -151,19 +152,20 @@ is the one hand-assembly step, so don't change these six load-bearing lines (the
    the environment **name** and its `isPublicFace` facet (the build resolves every facet from the
    manifest by that name; `isPublicFace` is read here only to choose the service). The
    **service name** and the **runtime SA** are the two per-app coordinates the manifest does not
-   carry — map both from the environment name here.
-5. **`_RUN_SA`** — the Cloud Run **runtime** service account, mapped per environment alongside
-   the service name. `cloudbuild.yaml` has no default for it and fails the build when it is
-   empty, so a service can never quietly come up on the project's default compute SA (one
+   carry, and the same step sets both: it builds the service name (`<service>` for the public face,
+   `<service>-<name>` for every other environment) and takes the runtime SA from a map (item 5).
+5. **`_RUN_SA`** — the Cloud Run **runtime** service account, mapped per environment in the step
+   that sets the service name. `cloudbuild.yaml` has no default for it and fails the build when it
+   is empty, so a service can never quietly come up on the project's default compute SA (one
    identity shared by every app in the project). The job stops with an error on an environment the
    map lacks, so a new environment can never run as another one's identity. One SA per app per
-   environment; create it and grant it per `GCP-SETUP.md` §"Runtime identity". **Map it explicitly, the way the service
-   name is mapped — do not build it from `ENV_NAME`:** a service account id is limited to
-   **30 characters**, so `<service>-production-runtime` overflows for any app name past 11
-   characters (`rehearsal-board-production-runtime` is 34). The fleet convention is the short
-   token — `<service>-prod-runtime` / `<service>-stg-runtime` — which fits up to a 17-character
-   app name. Check the length before creating the account: `gcloud` rejects an over-long id, but
-   only at create time, long after this file was wired.
+   environment; create it and grant it per `GCP-SETUP.md` §"Runtime identity". **Map it explicitly;
+   do not build it from `ENV_NAME` the way the service name is built:** a service account id is
+   limited to **30 characters**, so `<service>-production-runtime` overflows for any app name past
+   11 characters (`rehearsal-board-production-runtime` is 34). The fleet convention is the short
+   token — `<service>-prod-runtime` / `<service>-stg-runtime` — which fits up to a 17-character app
+   name. Check the length before creating the account: `gcloud` rejects an over-long id, but only
+   at create time, long after this file was wired.
 6. **`environment:`** — the GitHub environment the job runs in, mapped from the branch to the name
    `environments.json` gives it. GitHub puts it in the subject of the token the job presents to
    GCP, which is what lets `<deployer-SA>` be bound to one environment instead of to the whole
@@ -194,17 +196,17 @@ deploy:
       id: target
       run: |
         # The environment NAME + isPublicFace come from environments.json (the source of truth).
-        # The service name is the one per-app bit the manifest doesn't carry — map it here (here:
-        # the public-face env deploys to <service>, others to <service>-<name>).
+        # The service name is per-app, so the manifest doesn't carry it; it is built from those two:
+        # the public-face env deploys to <service>, every other env to <service>-<name>.
         ENV_NAME="$(node -p "(require('./environments.json').environments.find(e => e.branch === process.env.GITHUB_REF_NAME) || {}).name || ''")"
         IS_PF="$(node -p "String((require('./environments.json').environments.find(e => e.branch === process.env.GITHUB_REF_NAME) || {}).isPublicFace === true)")"
         if [ -z "$ENV_NAME" ]; then echo "Branch is not an environment — should not reach deploy." >&2; exit 1; fi
         if [ "$IS_PF" = "true" ]; then echo "service=<service>" >> "$GITHUB_OUTPUT"
         else echo "service=<service>-${ENV_NAME}" >> "$GITHUB_OUTPUT"; fi
         echo "app_env_name=${ENV_NAME}" >> "$GITHUB_OUTPUT"
-        # Runtime identity: like the service name, a per-app coordinate the manifest doesn't
-        # carry — MAP it, don't derive it from ENV_NAME. A service account id is capped at 30
-        # characters, so "<service>-production-runtime" overflows for longer app names; the
+        # Runtime identity: per-app too, and not in the manifest. Unlike the service name, MAP it,
+        # don't build it from ENV_NAME. A service account id is capped at 30 characters, so
+        # "<service>-production-runtime" overflows for longer app names; the
         # fleet uses the short tokens prod/stg. A new environment is an entry here too: one the
         # map lacks stops the job, rather than running as another environment's identity.
         case "$ENV_NAME" in

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
@@ -187,6 +188,56 @@ public sealed class RefusedInputTests
         Assert.Equal("", await response.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("application/json", "/api/own/unread/413", HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData("application/json", "/api/own/unread/400", HttpStatusCode.BadRequest)]
+    [InlineData("multipart/form-data", "/api/own/unread/400", HttpStatusCode.BadRequest)]
+    [InlineData("multipart/form-data; boundary=zzz", "/api/own/read/400", HttpStatusCode.BadRequest)]
+    public async Task ABareStatusOfAnEndpointThatReadsTheBodyItself_IsLeftAsItIs(string mediaType, string path, HttpStatusCode status)
+    {
+        using var factory = new ApiFactory(hostEnvironment: "Production", endpoints: MapEndpoints, onKestrel: true);
+        using var client = factory.CreateServerClient();
+
+        var response = await client.SendAsync(PostAs(mediaType, "--zzz--\r\n and more", path));
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("text/plain")]
+    [InlineData("application/json")]
+    public async Task AMediaTypeDeclaredWithAParameter_IsNamedWithIt(string mediaType)
+    {
+        await AssertRefused(
+            PostAs(mediaType, "{}", "/api/own/charset"),
+            "body: Content-Type should be application/json; charset=utf-8",
+            status: HttpStatusCode.UnsupportedMediaType);
+    }
+
+    [Theory]
+    [InlineData("http://admin.example.com/api/admin", HttpStatusCode.UnsupportedMediaType, "body: Content-Type should be application/json")]
+    [InlineData("http://other.example.org/api/admin", HttpStatusCode.NotFound, "Not found")]
+    [InlineData("http://a.example.net/api/admin/any", HttpStatusCode.UnsupportedMediaType, "body: Content-Type should be application/json")]
+    [InlineData("http://a.example.net:81/api/admin/port", HttpStatusCode.UnsupportedMediaType, "body: Content-Type should be application/json")]
+    [InlineData("http://a.example.net:82/api/admin/port", HttpStatusCode.NotFound, "Not found")]
+    public async Task AnEndpointForOneHost_IsNotFoundOnAnother(string url, HttpStatusCode status, string error)
+    {
+        await AssertRefused(PostAs("text/plain", "{}", url), error, status: status);
+    }
+
+    [Fact]
+    public async Task AFormTheServerCannotStore_IsNotBlamedOnTheClient()
+    {
+        using var factory = new ApiFactory(hostEnvironment: "Production", endpoints: MapEndpoints);
+        using var client = factory.CreateClient();
+
+        var response = await client.SendAsync(PostAs("multipart/form-data; boundary=zzz", "--zzz--", "/api/full-disk"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("", await response.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task AMissingFile_IsNamedInTheBody()
     {
@@ -345,6 +396,29 @@ public sealed class RefusedInputTests
             .WithMetadata(new RequestSizeLimitAttribute(10));
         app.MapPost("/api/bare/{status:int}", (int status, [FromBody] JsonElement body) => Results.StatusCode(status));
         app.MapPost("/api/bare/form", ([FromForm] int floor) => Results.BadRequest()).DisableAntiforgery();
+        app.MapPost("/api/own/unread/{status:int}", (HttpRequest request, int status) => Results.StatusCode(status))
+            .Accepts<Owner>("application/json", "multipart/form-data")
+            .WithMetadata(new RequestSizeLimitAttribute(10));
+        app.MapPost("/api/own/read/{status:int}", async (HttpRequest request, int status) =>
+        {
+            await request.Body.CopyToAsync(Stream.Null);
+            return Results.StatusCode(status);
+        }).Accepts<IFormFile>("multipart/form-data");
+        app.MapPost("/api/own/charset", (HttpRequest request) => "read").Accepts<Owner>("application/json; charset=utf-8");
+        app.MapPost("/api/admin", (Owner owner) => owner.Floor).RequireHost("admin.example.com");
+        app.MapPost("/api/admin/any", (Owner owner) => owner.Floor).RequireHost("*.example.net");
+        app.MapPost("/api/admin/port", (Owner owner) => owner.Floor).RequireHost("*:81");
+        app.MapPost("/api/full-disk", (IFormFile plan) => plan.Length)
+            .DisableAntiforgery()
+            .Add(endpoint =>
+            {
+                var bindAndRun = endpoint.RequestDelegate!;
+                endpoint.RequestDelegate = context =>
+                {
+                    context.Features.Set<IFormFeature>(new FormOnAFullDisk());
+                    return bindAndRun(context);
+                };
+            });
         app.MapGet("/api/mixed/{id}", (int id, [AsParameters] Filter filter) => id);
         app.MapGet("/api/teapot/{cause}", string (string cause) => throw (cause switch
         {
@@ -352,6 +426,23 @@ public sealed class RefusedInputTests
             "format" => new BadHttpRequestException("Short and stout", 418, new FormatException("cause")),
             _ => new BadHttpRequestException("Short and stout", 418),
         }));
+    }
+
+    private sealed class FormOnAFullDisk : IFormFeature
+    {
+        public bool HasFormContentType => true;
+
+        public IFormCollection? Form { get; set; }
+
+        public IFormCollection ReadForm()
+        {
+            throw new IOException("No space left on device");
+        }
+
+        public Task<IFormCollection> ReadFormAsync(CancellationToken cancellationToken)
+        {
+            return Task.FromException<IFormCollection>(new IOException("No space left on device"));
+        }
     }
 
     private enum Severity

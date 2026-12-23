@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.AspNetCore.Routing.Template;
@@ -15,19 +16,21 @@ namespace Api;
 /// </remarks>
 public static class RefusedMediaType
 {
-    /// <summary>The answer, or null when no endpoint takes the request's path and method.</summary>
+    /// <summary>The answer, or null when no endpoint takes the request's host, path and method.</summary>
     public static IResult? Find(HttpContext context)
     {
         var taken = context.RequestServices.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
-            .Where(endpoint => TakesMethod(endpoint, context.Request.Method) && TakesPath(endpoint.RoutePattern, context))
+            .Where(endpoint => TakesMethod(endpoint, context.Request.Method)
+                && TakesHost(endpoint, context.Request)
+                && TakesPath(endpoint.RoutePattern, context))
             .SelectMany(endpoint => endpoint.Metadata.GetMetadata<IAcceptsMetadata>()?.ContentTypes ?? [])
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        // One it does take was left out for another reason, such as the host it is mapped for.
+        // An endpoint that takes the media type was left out for a reason of its own, not for that.
         var isTaken = MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var sent)
-            && taken.Any(mediaType => sent.IsSubsetOf(new MediaTypeHeaderValue(mediaType)));
+            && taken.Any(mediaType => sent.IsSubsetOf(MediaTypeHeaderValue.Parse(mediaType)));
         if (taken.Count == 0 || isTaken)
         {
             return null;
@@ -43,6 +46,25 @@ public static class RefusedMediaType
     {
         var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? [];
         return methods.Count == 0 || methods.Contains(method, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether the endpoint is mapped for the request's host: any, or one that fits what
+    /// <c>RequireHost</c> takes (<c>example.com</c>, <c>*.example.com</c>, <c>*:5000</c>).
+    /// </summary>
+    private static bool TakesHost(RouteEndpoint endpoint, HttpRequest request)
+    {
+        var host = request.Host.Host;
+        var port = request.Host.Port ?? (request.IsHttps ? 443 : 80);
+        var hosts = endpoint.Metadata.GetMetadata<IHostMetadata>()?.Hosts ?? [];
+        return hosts.Count == 0 || hosts.Any(pattern =>
+        {
+            var parts = pattern.Split(':');
+            var isName = parts[0] is "" or "*"
+                || parts[0].Equals(host, StringComparison.OrdinalIgnoreCase)
+                || (parts[0].StartsWith("*.", StringComparison.Ordinal) && host.EndsWith(parts[0][1..], StringComparison.OrdinalIgnoreCase));
+            return isName && (parts.Length == 1 || parts[1] == "*" || parts[1] == port.ToString(CultureInfo.InvariantCulture));
+        });
     }
 
     /// <summary>Whether the path fits the pattern and the constraints in it (<c>{number:int}</c>).</summary>

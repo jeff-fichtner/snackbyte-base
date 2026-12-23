@@ -53,20 +53,26 @@ public static partial class RefusedInput
     }
 
     /// <summary>
-    /// Why the body an endpoint takes could not be read, or null when it could. The framework answers
-    /// one over the size limit, and a multipart form cut short, with a status alone and raises nothing,
-    /// but reading the body again fails the same way.
+    /// Why the framework could not read the body for the endpoint, or null when that is not what
+    /// happened. It answers a body over the size limit, and a form cut short, with a status alone and
+    /// raises nothing, but reading the body again fails the same way. After a body that was read, it
+    /// does not fail, so a status the endpoint gave of its own stays as it is.
     /// </summary>
     private static async Task<string?> DescribeUnreadableBody(HttpContext context)
     {
-        var isBareRefusal = !context.Response.HasStarted
-            && context.Response.StatusCode is StatusCodes.Status400BadRequest or StatusCodes.Status413PayloadTooLarge;
-        if (!isBareRefusal || context.GetEndpoint()?.Metadata.GetMetadata<IAcceptsMetadata>() is null)
+        if (context.Response.HasStarted)
         {
             return null;
         }
 
+        var status = context.Response.StatusCode;
+        var isTooLarge = status == StatusCodes.Status413PayloadTooLarge;
         var isForm = context.Request.HasFormContentType;
+        if (!(isTooLarge || (isForm && status == StatusCodes.Status400BadRequest)) || !IsBodyBound(context.GetEndpoint()))
+        {
+            return null;
+        }
+
         try
         {
             if (isForm)
@@ -84,11 +90,30 @@ public static partial class RefusedInput
         {
             return $"body: {refusal.Message}";
         }
-        catch (IOException)
+        catch (IOException problem)
         {
-            // Without a form, it is the connection that failed, and nobody is left to answer.
-            return isForm ? "body: Invalid multipart form: it ends without its closing boundary" : null;
+            // Any other cause is the server's own, such as a full disk, and not the form's.
+            return problem.Message.StartsWith("Unexpected end of Stream", StringComparison.Ordinal)
+                ? "body: Invalid multipart form: it ends without its closing boundary"
+                : null;
         }
+    }
+
+    /// <summary>
+    /// Whether the framework reads the body into a parameter before the endpoint runs. An endpoint that
+    /// takes the request and reads it itself may not have read it, and its answers are its own.
+    /// </summary>
+    private static bool IsBodyBound(Endpoint? endpoint)
+    {
+        var bodies = endpoint?.Metadata.GetOrderedMetadata<IAcceptsMetadata>().Select(accepts => accepts.RequestType).ToList() ?? [];
+        var parameters = endpoint?.Metadata.GetMetadata<MethodInfo>()?.GetParameters() ?? [];
+        return parameters
+            .SelectMany(Declarations)
+            .Any(declaration => bodies.Contains(declaration.Type)
+                || declaration.Type == typeof(IFormFile)
+                || declaration.Type == typeof(IFormFileCollection)
+                || declaration.Type == typeof(IFormCollection)
+                || declaration.Source.GetCustomAttributes(inherit: true).Any(attribute => attribute is IFromBodyMetadata or IFromFormMetadata));
     }
 
     private static string Describe(BadHttpRequestException refusal, HttpContext context)

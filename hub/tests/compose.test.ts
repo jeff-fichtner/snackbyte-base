@@ -81,8 +81,8 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
     server = startGroup(dir, 'npm', ['start'], { ...local, PORT: String(port) });
     await waitFor(`http://localhost:${port}/`);
   });
-  afterAll(() => {
-    stop(server);
+  afterAll(async () => {
+    await stop(server);
     remove(dir);
   });
 
@@ -296,8 +296,8 @@ describe.each([
     if (init.status !== 0) throw new Error(init.stderr);
     linkInstalls(dir, { web: 'web-react', server: SERVER[api] });
   });
-  afterAll(() => {
-    stop(dev);
+  afterAll(async () => {
+    await stop(dev);
     remove(dir);
   });
 

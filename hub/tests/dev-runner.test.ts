@@ -49,8 +49,12 @@ const ENDINGS = {
   // A terminal sends these to the whole process group of the command it runs.
   'Ctrl-C is pressed': (dev: ChildProcess) => process.kill(-dev.pid!, 'SIGINT'),
   'Ctrl-C is pressed again and again': async (dev: ChildProcess) => {
-    for (let press = 0; press < 12 && dev.exitCode === null; press += 1) {
-      process.kill(-dev.pid!, 'SIGINT');
+    for (let press = 0; press < 12; press += 1) {
+      try {
+        process.kill(-dev.pid!, 'SIGINT');
+      } catch {
+        return; // the whole group has gone
+      }
       await new Promise((next) => setTimeout(next, 40));
     }
   },

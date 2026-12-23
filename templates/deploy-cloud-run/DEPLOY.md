@@ -47,8 +47,8 @@ disagree.
 ## Versioning and the release flow — owned by the Action
 
 How a version is derived, why collisions are structurally impossible, why patch numbers have
-gaps, how `dev` → `main` promotion reuses a number, and the two repo settings the flow needs
-(the Actions write permission and branch protection) all belong to the release-flow Action.
+gaps, how `dev` → `main` promotion reuses a number, and the repo settings the flow needs
+(branch protection among them) all belong to the release-flow Action.
 
 **Read `CONSUMING.md` in `jeff-fichtner/snackbyte-release-flow-action`.** It is the single
 source for that half, and nothing here restates it.
@@ -106,7 +106,7 @@ new commit → new tag; the orphaned tag harmlessly becomes a build id with no d
 ## The CI workflow
 
 **This app ships no workflow** — you add one per repo from the Action's `CONSUMING.md`, which
-owns the recipe, the `@v1` pin, `fetch-depth: 0`, the job's `contents: write`, and the repo
+owns the recipe, the commit-SHA pin, `fetch-depth: 0`, the job's `contents: write`, and the repo
 settings. For an app with parts the recipe is its "Consuming from an app with parts (`web/`,
 `server/`)": `ci.yml` checks pull requests, and `release.yml` holds the `release` job, which checks
 and tags a push. The rest of this document uses those names.
@@ -221,12 +221,17 @@ deploy:
         }
     - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
     - name: Build & deploy via Cloud Build
+      # Through env: these stay data; written inside run: they would be pasted into the script.
+      env:
+        TAG: ${{ needs.release.outputs.tag }}
+        SERVICE: ${{ steps.target.outputs.service }}
+        ENV_NAME: ${{ steps.target.outputs.app_env_name }}
+        RUN_SA: ${{ steps.target.outputs.run_sa }}
       run: |
-        TAG="${{ needs.release.outputs.tag }}"
         SHORT_SHA="$(git rev-parse --short HEAD)"
         gcloud builds submit \
           --config=cloudbuild.yaml \
-          --substitutions="TAG_NAME=${TAG},SHORT_SHA=${SHORT_SHA},_SERVICE=${{ steps.target.outputs.service }},_REGION=${REGION},_APP_ENV_NAME=${{ steps.target.outputs.app_env_name }},_RUN_SA=${{ steps.target.outputs.run_sa }}" \
+          --substitutions="TAG_NAME=${TAG},SHORT_SHA=${SHORT_SHA},_SERVICE=${SERVICE},_REGION=${REGION},_APP_ENV_NAME=${ENV_NAME},_RUN_SA=${RUN_SA}" \
           --service-account="projects/${PROJECT_ID}/serviceAccounts/${DEPLOY_SA}" \
           --default-buckets-behavior=REGIONAL_USER_OWNED_BUCKET \
           --project="$PROJECT_ID" --region="$REGION" .

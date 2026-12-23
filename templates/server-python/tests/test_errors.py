@@ -1,10 +1,11 @@
 """Input an endpoint's types refuse is answered in the shape of every other error."""
 
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import Json
 
 from api.app import create_app
 from api.environment import LOCAL
@@ -20,6 +21,7 @@ class Owner(TypedDict):
 class Device(TypedDict):
     name: str
     owner: Owner
+    rules: NotRequired[list[Json[int]]]
 
 
 @pytest.fixture
@@ -67,6 +69,10 @@ def test_a_refused_path_names_the_field_and_why(client: TestClient) -> None:
     [
         ('{"owner": {"city": "Oslo"}}', "body.name: Field required"),
         ('{"name": "Door", "owner": {}}', "body.owner.city: Field required"),
+        (
+            '{"name": "Door", "owner": {"city": "Oslo"}, "rules": ["1", "{"]}',
+            "body.rules.1: Invalid JSON: EOF while parsing an object at line 1 column 1",
+        ),
         ("", "body: Field required"),
         (
             "{name}",

@@ -56,8 +56,9 @@ An endpoint is a function in its own module under `api/`, given a route in `api/
 3. Declare what it takes as typed parameters: the path, the query string and the body. Input that
    does not fit is refused before the function runs, with a 422 whose `error` says which field and
    why: `{ "error": "query.severity: Input should be 'Low' or 'High'" }`. The name starts with
-   `path`, `query` or `body`, a field inside a body is `body.owner.city`, and `; ` separates several
-   problems.
+   where the value was sent (`path`, `query`, `body`, `header` or `cookie`), a field inside a body is
+   `body.owner.city`, and `; ` separates several problems. The reason can quote part of what was sent.
+   A body that cannot be read at all, such as one that is not UTF-8, is a 400 in the same shape.
 4. Test it in `tests/` the way `test_api.py` does: start the app with `start`, call it with the
    client it gives, and check the status and the JSON.
 

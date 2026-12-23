@@ -43,14 +43,15 @@ class WebApp(StaticFiles):
 def describe_refusal(refusal: RequestValidationError) -> str:
     """Which part of the request each problem is in, and why it was refused.
 
-    ``query.severity: Input should be 'Low' or 'High'``, with ``; `` between problems. The refused
-    value stays out of it: it may be a secret.
+    ``query.severity: Input should be 'Low' or 'High'``, with ``; `` between problems. The
+    refused value itself is left out, though a reason can quote part of it.
     """
     problems = []
     for problem in refusal.errors():
         place, why = problem["loc"], problem["msg"]
-        # A body that is not JSON has no fields: its place is the character reading stopped at.
-        if problem["type"] == "json_invalid" and isinstance(place[-1], int):
+        # A body that is not JSON has no fields: its place is the character reading stopped at. The
+        # message tells it from a field that holds JSON, which has the same type and its own place.
+        if problem["type"] == "json_invalid" and why == "JSON decode error":
             why = f"{why} at character {place[-1]}: {problem['ctx']['error']}"
             place = place[:-1]
         problems.append(f"{'.'.join(map(str, place))}: {why}")

@@ -9,8 +9,9 @@
  * and names the unresolved variable rather than handing a reference to the app as a credential.
  * A variable already set in the environment wins over the file.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { assertNoOpReferences } from './lib/env-guard.mjs';
 
@@ -26,17 +27,48 @@ const windows = process.platform === 'win32';
 const CTRL_C_MS = 1_000;
 const GRACE_MS = 3_000;
 
-/** The processes in this runner's process group: the one a terminal sends Ctrl-C and Ctrl-Z to. */
-function processGroup() {
-  const { stdout } = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid='], { encoding: 'utf8' });
-  const all = (stdout ?? '').split('\n').map((line) => {
-    const [pid, parent, group] = line.trim().split(/\s+/).map(Number);
-    return { pid, parent, group };
+/** Set in every part's environment, and so in all it starts: how a process is known as this run's. */
+const MARK = 'DEV_RUN_ID';
+const mark = `${MARK}=${randomUUID()}`;
+
+/** Every running process: its id, its parent's, its process group, and whether it holds the mark. */
+function processes() {
+  if (process.platform === 'linux') {
+    return readdirSync('/proc').flatMap((pid) => {
+      if (!/^\d+$/.test(pid)) return [];
+      let stat;
+      try {
+        stat = readFileSync(`/proc/${pid}/stat`, 'latin1');
+      } catch {
+        return []; // gone since the listing
+      }
+      // "pid (name) state parent group ...", and a name may hold spaces and parentheses.
+      const [state, parent, group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      if (state === 'Z') return [];
+      let marked = false;
+      try {
+        marked = readFileSync(`/proc/${pid}/environ`, 'latin1').includes(mark);
+      } catch {
+        /* another user's process, or gone */
+      }
+      return [{ pid: Number(pid), parent: Number(parent), group: Number(group), marked }];
+    });
+  }
+  const args = ['-axEww', '-o', 'pid=,ppid=,pgid=,stat=,command='];
+  const ps = spawnSync('ps', args, { encoding: 'latin1', maxBuffer: 256 * 1024 * 1024 });
+  if (ps.status !== 0) {
+    throw new Error(`npm run dev needs \`ps\` to stop what it starts: ${ps.error ?? ps.stderr}`);
+  }
+  return ps.stdout.split('\n').flatMap((line) => {
+    const [pid, parent, group, state] = line.trim().split(/\s+/, 4);
+    if (!pid || Number(pid) === ps.pid || state.startsWith('Z')) return [];
+    const marked = line.includes(mark);
+    return [{ pid: Number(pid), parent: Number(parent), group: Number(group), marked }];
   });
-  const own = all.find(({ pid }) => pid === process.pid)?.group;
-  return all.filter(({ group }) => own !== undefined && group === own);
 }
-const alreadyThere = new Set(windows ? [] : processGroup().map(({ pid }) => pid));
+
+/** This runner's process group: the one a terminal sends Ctrl-C and Ctrl-Z to. */
+const ownGroup = windows ? undefined : processes().find(({ pid }) => pid === process.pid).group;
 
 const children = parts.map((script) => {
   const args = [
@@ -45,44 +77,47 @@ const children = parts.map((script) => {
     ...(script === 'dev:web' && passThrough.length ? ['--', ...passThrough] : []),
   ];
   // npm is a .cmd shim on Windows, which only a shell can start.
-  const child = spawn('npm', args, { stdio: 'inherit', shell: windows });
+  const child = spawn('npm', args, {
+    stdio: 'inherit',
+    shell: windows,
+    env: { ...process.env, [MARK]: mark.slice(MARK.length + 1) },
+  });
   child.on('exit', (code) => stopAll(code ?? 0));
   return child;
 });
 
 /**
- * Everything the parts started that still runs. npm passes a signal on only to its shell, and a
- * shell to nothing, so each process is found and signalled itself. One whose parent has already gone
- * is no longer below this runner; its parent is then outside the group.
+ * Everything the parts started that still runs, in this process group. npm passes a signal on only to
+ * its shell, and a shell to nothing, so each process is found and signalled itself. The mark finds one
+ * whose parent has gone; being below this runner finds one whose environment macOS does not show.
  */
 function started() {
-  const group = processGroup();
-  const members = new Set(group.map(({ pid }) => pid));
-  const ours = new Set([process.pid, ...children.map(({ pid }) => pid)]);
-  for (let size = 0; size !== ours.size; ) {
+  const group = processes().filter((one) => one.group === ownGroup && one.pid !== process.pid);
+  const ours = new Set(group.filter(({ marked }) => marked).map(({ pid }) => pid));
+  for (let size = -1; size !== ours.size; ) {
     size = ours.size;
     for (const { pid, parent } of group) {
-      if (alreadyThere.has(pid)) continue;
-      if (ours.has(parent) || !members.has(parent)) ours.add(pid);
+      if (parent === process.pid || ours.has(parent)) ours.add(pid);
     }
   }
-  ours.delete(process.pid);
   return [...ours];
 }
 
-/** Sends `signal` to a process; false when it is gone. */
-function send(pid, signal) {
-  try {
-    return process.kill(pid, signal);
-  } catch {
-    return false;
+/** Sends `signal` to everything the parts started. */
+function signalAll(signal) {
+  for (const pid of started()) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      /* gone since it was listed */
+    }
   }
 }
 
-/** Waits up to `ms` for every one of `pids` to go. */
-async function gone(pids, ms) {
+/** Waits up to `ms` for everything the parts started to go. */
+async function allGone(ms) {
   const deadline = Date.now() + ms;
-  while (pids.some((pid) => send(pid, 0)) && Date.now() < deadline) await sleep(50);
+  while (started().length > 0 && Date.now() < deadline) await sleep(50);
 }
 
 let stopping = false;
@@ -95,13 +130,12 @@ async function stopAll(code, afterCtrlC = false) {
     process.exit(code);
   }
   // The terminal sent the Ctrl-C to the parts too, and a second signal can upset a clean stop.
-  if (afterCtrlC) await gone(started(), CTRL_C_MS);
-  const running = started();
-  for (const pid of running) send(pid, 'SIGTERM');
-  await gone(running, GRACE_MS);
+  if (afterCtrlC) await allGone(CTRL_C_MS);
+  signalAll('SIGTERM');
+  await allGone(GRACE_MS);
   // `dotnet watch` outlives SIGTERM, and SIGINT outside a terminal: it stops the server and waits for
   // the next code change.
-  for (const pid of started()) send(pid, 'SIGKILL');
+  signalAll('SIGKILL');
   process.exit(code);
 }
 

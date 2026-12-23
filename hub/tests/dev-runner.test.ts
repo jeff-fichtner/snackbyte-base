@@ -98,4 +98,32 @@ describe.each([
     },
     150_000,
   );
+
+  // A start script has no job control: all it runs shares one process group with `npm run dev`.
+  it.runIf(api === 'node')(
+    'leaves alone what it did not start',
+    async () => {
+      dir = freshCopy('hub-dev-shared');
+      const init = runInit(dir, [`--api=${api}`, '--render=dynamic', '--name=demo']);
+      expect(init.status, init.stderr).toBe(0);
+      linkInstalls(dir, { web: 'web-react', server: template });
+      const script = `npm run dev -- --port ${vitePort} --strictPort & sleep 2; (sleep 97 &); wait`;
+      const shell = startGroup(dir, 'sh', ['-c', script], {
+        ...process.env,
+        PORT: String(apiPort),
+        API_URL: `http://localhost:${apiPort}`,
+      });
+      const other = () =>
+        processes().find((one) => one.group === shell.pid && one.command === 'sleep 97');
+      await waitFor(`http://localhost:${vitePort}/api/health`, 60_000);
+      await expect.poll(other, { timeout: 10_000 }).toBeDefined();
+      const tree = treeOf(shell.pid!).filter(({ pid }) => pid !== shell.pid);
+      started = [...tree, other()!];
+
+      ENDINGS['the web part stops'](shell, tree);
+      await expect.poll(() => stillRunning(tree), { timeout: 10_000 }).toEqual([]);
+      expect(other()).toBeDefined();
+    },
+    90_000,
+  );
 });

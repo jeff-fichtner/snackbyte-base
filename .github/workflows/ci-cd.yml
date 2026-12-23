@@ -107,7 +107,7 @@ jobs:
       # happens here, before the checks.
       - name: Look up this push
         id: lookup
-        uses: jeff-fichtner/snackbyte-release-flow-action@d05378e7c5c8276eb5fb20e26c5a8469b93404c2 # v1.2.9
+        uses: jeff-fichtner/snackbyte-release-flow-action@35a23babe49ad65662a7146d516df612ea941bca # v1.2.10
         with:
           mode: lookup
 
@@ -139,6 +139,6 @@ jobs:
       # would set package-json).
       - name: Resolve environment and derive version tag
         id: release
-        uses: jeff-fichtner/snackbyte-release-flow-action@d05378e7c5c8276eb5fb20e26c5a8469b93404c2 # v1.2.9
+        uses: jeff-fichtner/snackbyte-release-flow-action@35a23babe49ad65662a7146d516df612ea941bca # v1.2.10
         with:
           expect-tag: ${{ steps.lookup.outputs.tag }}

@@ -35,18 +35,20 @@ listens on `PORT`, so nothing here depends on the stack.
 No manual version bump, no commit pushed back to the branch, no long-lived secret. A `vX.Y.Z`
 tag means "passed checks and deployed to the public-face (production) environment";
 `vX.Y.Z-dev` means "…to staging." **Adding an environment is a one-row edit to
-`environments.json`** (then create/push its branch) — the derivation, the workflow, the chip,
-the noindex header, and the baked identity all pick it up; only the per-app deploy job needs
-the new environment wired: its entry in the job's `environment:` map, its service/host and its
-runtime SA (for staging, see "The staging environment" below). The environment an image belongs to is
-**baked at build time** (immutable, like a serial number), so `/api/version` reports the
-environment the image was built for and the frontend and server never disagree.
+`environments.json`** (then create/push its branch) — the derivation, the chip, the noindex
+header, and the baked identity all pick it up. `release.yml` needs the new environment wired: its
+branch in the push trigger's `branches:` (a push to a branch not listed there runs nothing), and,
+in the per-app deploy job, its entry in the `environment:` map, its service/host and its entry in
+the runtime SA map (for staging, see "The staging environment" below). The
+environment an image belongs to is **baked at build time** (immutable, like a serial number), so
+`/api/version` reports the environment the image was built for and the frontend and server never
+disagree.
 
 ## Versioning and the release flow — owned by the Action
 
 How a version is derived, why collisions are structurally impossible, why patch numbers have
-gaps, how `dev` → `main` promotion reuses a number, and the two repo settings the flow needs
-(the Actions write permission and branch protection) all belong to the release-flow Action.
+gaps, how `dev` → `main` promotion reuses a number, and the repo settings the flow needs
+(branch protection among them) all belong to the release-flow Action.
 
 **Read `CONSUMING.md` in `jeff-fichtner/snackbyte-release-flow-action`.** It is the single
 source for that half, and nothing here restates it.
@@ -104,11 +106,12 @@ new commit → new tag; the orphaned tag harmlessly becomes a build id with no d
 ## The CI workflow
 
 **This app ships no workflow** — you add one per repo from the Action's `CONSUMING.md`, which
-owns the recipe, the `@v1` pin, `fetch-depth: 0`, the job's `contents: write`, and the repo
-settings. The rest of this document assumes the resulting workflow is named `ci-cd` and that
-its tag job is `version-and-tag`.
+owns the recipe, the commit-SHA pin, `fetch-depth: 0`, the job's `contents: write`, and the repo
+settings. For an app with parts the recipe is its "Consuming from an app with parts (`web/`,
+`server/`)": `ci.yml` checks pull requests, and `release.yml` holds the `release` job, which checks
+and tags a push. The rest of this document uses those names.
 
-The one job `CONSUMING.md` does **not** give you is `deploy` — it is per-app, because it names
+The one job `CONSUMING.md` gives only as a placeholder is `deploy` — it is per-app, because it names
 your GCP project, service account, and Workload Identity provider, and resolves the target from
 `environments.json`. That job is this document's job, and the snippet is below.
 
@@ -129,16 +132,17 @@ those values, and the build arguments this repo's `cloudbuild.yaml` expects.
 
 ## The `deploy` job + Cloud Build (per app)
 
-`cloudbuild.yaml` ships with the app; the `validate` + `version-and-tag` jobs come from
-`CONSUMING.md`. The **`deploy` job is per-app** — it names your project/SA/WIF and selects the target from the branch. Paste the
-block below into `ci-cd.yml` (after `version-and-tag`) and fill the `<…>` placeholders — it is the
-one hand-assembly step, so don't change these six load-bearing lines (the **attach contract**):
+`cloudbuild.yaml` ships with the app; the `validate` and `release` jobs come from `CONSUMING.md`.
+The **`deploy` job is per-app** — it names your project/SA/WIF and selects the target from the
+branch. In `release.yml`, replace the recipe's placeholder `deploy` job with the block below,
+indented two spaces so it sits under `jobs:` beside `release`, and fill the `<…>` placeholders — it
+is the one hand-assembly step, so don't change these six load-bearing lines (the **attach contract**):
 
-1. **`needs: version-and-tag`** — chains deploy onto the tag job in the same run.
-2. **`if: github.event_name == 'push' && needs.version-and-tag.outputs.tag != ''`** — deploy only
+1. **`needs: release`** — chains deploy onto the tag job in the same run.
+2. **`if: github.event_name == 'push' && needs.release.outputs.tag != ''`** — deploy only
    on push, and only if a tag was actually produced (a failed/blocked gate yields no tag → no
    deploy, no silent success).
-3. **`ref: ${{ needs.version-and-tag.outputs.tag }}`** — check out the _tagged_ commit, so the
+3. **`ref: ${{ needs.release.outputs.tag }}`** — check out the _tagged_ commit, so the
    build is exactly what was versioned (not whatever `HEAD` drifted to).
 4. **the `--substitutions` set** — `TAG_NAME` / `SHORT_SHA` / `_SERVICE` / `_REGION` /
    `_APP_ENV_NAME` / `_RUN_SA` are all required (`cloudbuild.yaml` has no default for any of them
@@ -151,12 +155,13 @@ one hand-assembly step, so don't change these six load-bearing lines (the **atta
 5. **`_RUN_SA`** — the Cloud Run **runtime** service account, mapped per environment alongside
    the service name. `cloudbuild.yaml` has no default for it and fails the build when it is
    empty, so a service can never quietly come up on the project's default compute SA (one
-   identity shared by every app in the project). One SA per app per environment; create it and
-   grant it per `GCP-SETUP.md` §"Runtime identity". **Map it explicitly, the way the service
+   identity shared by every app in the project). The job stops with an error on an environment the
+   map lacks, so a new environment can never run as another one's identity. One SA per app per
+   environment; create it and grant it per `GCP-SETUP.md` §"Runtime identity". **Map it explicitly, the way the service
    name is mapped — do not build it from `ENV_NAME`:** a service account id is limited to
    **30 characters**, so `<service>-production-runtime` overflows for any app name past 11
    characters (`rehearsal-board-production-runtime` is 34). The fleet convention is the short
-   token — `<service>-prod-runtime` / `<service>-stg-runtime` — which fits up to a 19-character
+   token — `<service>-prod-runtime` / `<service>-stg-runtime` — which fits up to a 17-character
    app name. Check the length before creating the account: `gcloud` rejects an over-long id, but
    only at create time, long after this file was wired.
 6. **`environment:`** — the GitHub environment the job runs in, mapped from the branch to the name
@@ -169,8 +174,8 @@ one hand-assembly step, so don't change these six load-bearing lines (the **atta
 ```yaml
 deploy:
   name: deploy to Cloud Run
-  needs: version-and-tag
-  if: github.event_name == 'push' && needs.version-and-tag.outputs.tag != ''
+  needs: release
+  if: github.event_name == 'push' && needs.release.outputs.tag != ''
   runs-on: ubuntu-latest
   # branch → environment name, as environments.json has it. GitHub reads this before any of the
   # job's steps run, so the step that reads the manifest is too late to set it: a new environment
@@ -184,7 +189,7 @@ deploy:
     DEPLOY_SA: <deployer-SA>
   steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with: { ref: '${{ needs.version-and-tag.outputs.tag }}', fetch-depth: 0 }
+      with: { ref: '${{ needs.release.outputs.tag }}', fetch-depth: 0 }
     - name: Resolve environment from manifest
       id: target
       run: |
@@ -200,9 +205,14 @@ deploy:
         # Runtime identity: like the service name, a per-app coordinate the manifest doesn't
         # carry — MAP it, don't derive it from ENV_NAME. A service account id is capped at 30
         # characters, so "<service>-production-runtime" overflows for longer app names; the
-        # fleet uses the short tokens prod/stg. No fallback: cloudbuild.yaml fails on empty.
-        if [ "$IS_PF" = "true" ]; then echo "run_sa=<service>-prod-runtime@<project>.iam.gserviceaccount.com" >> "$GITHUB_OUTPUT"
-        else echo "run_sa=<service>-stg-runtime@<project>.iam.gserviceaccount.com" >> "$GITHUB_OUTPUT"; fi
+        # fleet uses the short tokens prod/stg. A new environment is an entry here too: one the
+        # map lacks stops the job, rather than running as another environment's identity.
+        case "$ENV_NAME" in
+          production) RUN_SA="<service>-prod-runtime@<project>.iam.gserviceaccount.com" ;;
+          staging) RUN_SA="<service>-stg-runtime@<project>.iam.gserviceaccount.com" ;;
+          *) echo "No runtime service account is mapped for environment '${ENV_NAME}': add it to this step." >&2; exit 1 ;;
+        esac
+        echo "run_sa=${RUN_SA}" >> "$GITHUB_OUTPUT"
     - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
       with:
         {
@@ -211,12 +221,17 @@ deploy:
         }
     - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
     - name: Build & deploy via Cloud Build
+      # Through env: these stay data; written inside run: they would be pasted into the script.
+      env:
+        TAG: ${{ needs.release.outputs.tag }}
+        SERVICE: ${{ steps.target.outputs.service }}
+        ENV_NAME: ${{ steps.target.outputs.app_env_name }}
+        RUN_SA: ${{ steps.target.outputs.run_sa }}
       run: |
-        TAG="${{ needs.version-and-tag.outputs.tag }}"
         SHORT_SHA="$(git rev-parse --short HEAD)"
         gcloud builds submit \
           --config=cloudbuild.yaml \
-          --substitutions="TAG_NAME=${TAG},SHORT_SHA=${SHORT_SHA},_SERVICE=${{ steps.target.outputs.service }},_REGION=${REGION},_APP_ENV_NAME=${{ steps.target.outputs.app_env_name }},_RUN_SA=${{ steps.target.outputs.run_sa }}" \
+          --substitutions="TAG_NAME=${TAG},SHORT_SHA=${SHORT_SHA},_SERVICE=${SERVICE},_REGION=${REGION},_APP_ENV_NAME=${ENV_NAME},_RUN_SA=${RUN_SA}" \
           --service-account="projects/${PROJECT_ID}/serviceAccounts/${DEPLOY_SA}" \
           --default-buckets-behavior=REGIONAL_USER_OWNED_BUCKET \
           --project="$PROJECT_ID" --region="$REGION" .

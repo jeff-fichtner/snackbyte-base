@@ -18,6 +18,9 @@ function asRepo(dir: string, app = dir): (...a: string[]) => string {
   }
   const git = (...a: string[]) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' });
   git('init', '-q');
+  // A commit may start git's maintenance in the background, which repacks objects while a test is
+  // copying them.
+  git('config', 'maintenance.auto', 'false');
   git('add', '-A');
   git(...ident, 'commit', '-qm', 'seed');
   return git;

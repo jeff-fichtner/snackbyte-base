@@ -44,6 +44,14 @@ vi.mock('../../src/routes/index.js', async (importActual) => {
         const headers = { 'Retry-After': '30' };
         throw Object.assign(new Error('secret detail'), { status: 429, headers });
       });
+      app.get('/api/probe/other-headers', () => {
+        const headers = { 'Set-Cookie': 'secret', 'Full name': 'not a header' };
+        throw Object.assign(new Error('secret detail'), { headers });
+      });
+      app.get('/api/probe/database', () => {
+        const fromDriver = { errno: 1062, code: 'ER_DUP_ENTRY' };
+        throw Object.assign(new Error('secret detail'), { ...fromDriver, status: 400 });
+      });
       app.get('/api/probe/credentials', () => {
         throw Object.assign(new Error('upstream'), { config: { authorization: 'Bearer secret' } });
       });
@@ -115,13 +123,17 @@ describe('input the server refuses says where and why', () => {
     expectJsonError(res, 415, 'body: unsupported charset "NOPE"');
   });
 
-  it('answers 400 for a compressed body that does not decompress', async () => {
+  it.each([
+    ['gzip', 'body: incorrect header check'],
+    ['br', 'body: Decompression failed'],
+    ['zstd', 'body: Unknown frame descriptor'],
+  ])('answers 400 for a body that is not the %s it says it is', async (encoding, error) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await request(server)
       .post('/api/probe/body')
-      .set({ 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' })
-      .send('{"a":1}');
-    expectJsonError(res, 400, 'body: incorrect header check');
+      .set({ 'Content-Type': 'application/json', 'Content-Encoding': encoding })
+      .send('{"not":"compressed"}');
+    expectJsonError(res, 400, error);
     expect(log).not.toHaveBeenCalled();
   });
 
@@ -141,6 +153,7 @@ describe('any other error under /api names its status alone, and is logged', () 
     ['odd-status', 499, '499'],
     ['set-status', 503, 'Service Unavailable'],
     ['status', 409, 'Conflict'],
+    ['database', 400, 'Bad Request'],
     ['missing-file', 404, 'Not Found'],
   ])('%s: %i', async (probe, status, error) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -155,6 +168,13 @@ describe('any other error under /api names its status alone, and is logged', () 
     const res = await request(server).get('/api/probe/headers');
     expectJsonError(res, 429, 'Too Many Requests');
     expect(res.headers['retry-after']).toBe('30');
+  });
+
+  it('keeps back the headers of an error that carries no status', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(server).get('/api/probe/other-headers');
+    expectJsonError(res, 500, 'Internal Server Error');
+    expect(res.headers['set-cookie']).toBeUndefined();
   });
 
   it("logs the stack trace without the error's other properties", async () => {

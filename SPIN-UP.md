@@ -172,7 +172,7 @@ In `server/`:
    import type { Express } from 'express';
 
    export function registerRoutes(app: Express): void {
-     // app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+     app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
    }
    ```
 
@@ -185,7 +185,8 @@ In `server/`:
    `server: { proxy: { '/api': process.env.API_URL } }`, and add `API_URL=http://localhost:8080`
    to the root `.env` (and `API_URL` to its `# config:` line).
 5. Add a server test under `server/tests/app/`: start the app with `listenLocally` from
-   `server/tests/support/listen.ts` and request it via supertest, as `server-smoke.test.ts` does.
+   `server/tests/support/listen.ts` and request it via supertest, as `server-smoke.test.ts` does. In
+   `static-smoke.test.ts`, remove the test that says the app has no API.
 
 ### A Node API → no API (`node` → `none`)
 

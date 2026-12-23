@@ -46,8 +46,8 @@ An endpoint is a function in its own file under `src/routes/`, given a route in
    - a body over the parser's size limit: 413, and one in an unknown charset or encoding: 415, both
      starting `body: `
 
-   The reason can quote part of what was sent. `express.json()` takes only an object or an array, and
-   an empty body reaches the function as `{}`.
+   The reason can quote part of what was sent. `express.json()` takes only an object or an array. An
+   empty body is not refused: `req.body` is then `{}` or undefined, depending on the client.
 
 4. Test it in `tests/app/` the way `server-smoke.test.ts` does: start the app with `listenLocally`,
    call it with supertest, and check the status and the JSON.

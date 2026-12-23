@@ -15,24 +15,34 @@ const bodyRefusals = new Set<unknown>([
   'request.size.invalid',
 ]);
 
-/**
- * The status to answer with, chosen as Express does: the one the error carries, else the one the
- * endpoint had set, else 500.
- */
-function statusOf(error: unknown, set: number): number {
-  const { status, statusCode } = Object(error) as { status?: unknown; statusCode?: unknown };
-  const found = [status, statusCode, set].find(
-    (candidate) =>
-      Number.isInteger(candidate) && Number(candidate) >= 400 && Number(candidate) < 600,
-  );
-  return found === undefined ? 500 : Number(found);
+/** The error status a value holds, if it is one. */
+function errorStatus(value: unknown): number | undefined {
+  return Number.isInteger(value) && Number(value) >= 400 && Number(value) < 600
+    ? Number(value)
+    : undefined;
 }
 
-/** The headers an error carries for its answer, such as `Retry-After` or `Content-Range`. */
-function headersOf(error: unknown): Record<string, string> {
-  const { headers } = Object(error) as { headers?: unknown };
-  return typeof headers === 'object' ? { ...(headers as Record<string, string>) } : {};
+/**
+ * The status and headers to answer with, chosen as Express does. An error that carries a status is
+ * one meant as an answer, and its headers (`Retry-After`, `Content-Range`) go with it. For any other
+ * it is the status the endpoint had set, or 500, and a `headers` property is not taken for the
+ * answer's: it can be an upstream service's reply, or not HTTP headers at all.
+ */
+function answerFor(
+  error: unknown,
+  set: number,
+): { status: number; headers: Record<string, string> } {
+  const { status, statusCode, headers } = Object(error) as Record<string, unknown>;
+  const own = errorStatus(status) ?? errorStatus(statusCode);
+  if (own === undefined) return { status: errorStatus(set) ?? 500, headers: {} };
+  return {
+    status: own,
+    headers: typeof headers === 'object' ? { ...(headers as Record<string, string>) } : {},
+  };
 }
+
+/** The `code` of an error from zlib: gzip and deflate, brotli, zstd. */
+const zlibCode = /^(Z_|ERR__|ZSTD_error_)/;
 
 /**
  * Where in the request Express refused the input, and why: `body: Unexpected end of JSON input`.
@@ -43,11 +53,8 @@ function describeRefusal(error: unknown): string | undefined {
   // Express gives what it refuses a status. An error without one is a bug in an endpoint's own code.
   if (!(error instanceof Error) || !('status' in error)) return undefined;
   if ('type' in error && bodyRefusals.has(error.type)) return `body: ${error.message}`;
-  // A compressed body that does not decompress: zlib's error, which has a number and, unlike a file
-  // system error, no system call.
-  if (error.status === 400 && 'errno' in error && !('syscall' in error)) {
-    return `body: ${error.message}`;
-  }
+  // A compressed body that does not decompress.
+  if ('code' in error && zlibCode.test(String(error.code))) return `body: ${error.message}`;
   if (error instanceof URIError) return `path: ${error.message}`;
   return undefined;
 }
@@ -66,7 +73,7 @@ export const answerError: ErrorRequestHandler = (error: unknown, req, res, next)
     return;
   }
 
-  const status = statusOf(error, res.statusCode);
+  const { status, headers } = answerFor(error, res.statusCode);
   const refusal = describeRefusal(error);
   if (refusal === undefined) {
     // The stack alone: an error's other properties can hold credentials or the request's body.
@@ -85,7 +92,7 @@ export const answerError: ErrorRequestHandler = (error: unknown, req, res, next)
     }
     res
       .status(status)
-      .set(headersOf(error))
+      .set(headers)
       .type('json')
       .json({ error: refusal ?? STATUS_CODES[status] ?? String(status) });
   });

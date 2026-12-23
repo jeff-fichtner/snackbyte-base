@@ -55,7 +55,11 @@ function processes() {
     });
   }
   const args = ['-axEww', '-o', 'pid=,ppid=,pgid=,stat=,command='];
-  const ps = spawnSync('ps', args, { encoding: 'latin1', maxBuffer: 256 * 1024 * 1024 });
+  let ps;
+  // A Ctrl-C while the parts are stopping ends this `ps` as well, so it is asked again.
+  do {
+    ps = spawnSync('ps', args, { encoding: 'latin1', maxBuffer: 256 * 1024 * 1024 });
+  } while (ps.signal !== null);
   if (ps.status !== 0) {
     throw new Error(`npm run dev needs \`ps\` to stop what it starts: ${ps.error ?? ps.stderr}`);
   }

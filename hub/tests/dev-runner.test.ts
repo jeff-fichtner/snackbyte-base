@@ -46,8 +46,14 @@ const ENDINGS = {
     const vite = tree.find(({ command }) => /node_modules\/\.bin\/vite /.test(command));
     process.kill(vite!.pid, 'SIGKILL');
   },
-  // A terminal sends these two to the whole process group of the command it runs.
+  // A terminal sends these to the whole process group of the command it runs.
   'Ctrl-C is pressed': (dev: ChildProcess) => process.kill(-dev.pid!, 'SIGINT'),
+  'Ctrl-C is pressed again and again': async (dev: ChildProcess) => {
+    for (let press = 0; press < 12 && dev.exitCode === null; press += 1) {
+      process.kill(-dev.pid!, 'SIGINT');
+      await new Promise((next) => setTimeout(next, 40));
+    }
+  },
   'the terminal closes': (dev: ChildProcess) => process.kill(-dev.pid!, 'SIGHUP'),
   'its process group is killed': (dev: ChildProcess) => process.kill(-dev.pid!, 'SIGKILL'),
 };
@@ -93,8 +99,9 @@ describe.each([
       // In the terminal's process group, Ctrl-Z pauses every part and none takes what is typed next.
       expect(started.filter(({ group }) => group !== dev.pid)).toEqual([]);
 
-      end(dev, started);
+      await end(dev, started);
       await expect.poll(() => stillRunning(started), { timeout: 10_000 }).toEqual([]);
+      expect(readFileSync(log, 'utf8')).not.toContain('npm run dev needs');
     },
     150_000,
   );

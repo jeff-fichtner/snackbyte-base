@@ -37,10 +37,10 @@ tag means "passed checks and deployed to the public-face (production) environmen
 `vX.Y.Z-dev` means "…to staging." **Adding an environment is a one-row edit to
 `environments.json`** (then create/push its branch) — the derivation, the workflow, the chip,
 the noindex header, and the baked identity all pick it up; only the per-app deploy job needs
-the new environment's service/host wired (see "Adding a staging environment" below). The
-environment an image belongs to is **baked at build time** (immutable, like a serial number),
-so `/api/version` reports the environment the image was built for and the frontend and server
-never disagree.
+the new environment wired: its entry in the job's `environment:` map, and its service/host (see
+"Adding a staging environment" below). The environment an image belongs to is **baked at build
+time** (immutable, like a serial number), so `/api/version` reports the environment the image was
+built for and the frontend and server never disagree.
 
 ## Versioning and the release flow — owned by the Action
 
@@ -132,7 +132,7 @@ those values, and the build arguments this repo's `cloudbuild.yaml` expects.
 `cloudbuild.yaml` ships with the app; the `validate` + `version-and-tag` jobs come from
 `CONSUMING.md`. The **`deploy` job is per-app** — it names your project/SA/WIF and selects the target from the branch. Paste the
 block below into `ci-cd.yml` (after `version-and-tag`) and fill the `<…>` placeholders — it is the
-one hand-assembly step, so don't change these five load-bearing lines (the **attach contract**):
+one hand-assembly step, so don't change these six load-bearing lines (the **attach contract**):
 
 1. **`needs: version-and-tag`** — chains deploy onto the tag job in the same run.
 2. **`if: github.event_name == 'push' && needs.version-and-tag.outputs.tag != ''`** — deploy only
@@ -159,6 +159,14 @@ one hand-assembly step, so don't change these five load-bearing lines (the **att
    token — `<service>-prod-runtime` / `<service>-stg-runtime` — which fits up to a 19-character
    app name. Check the length before creating the account: `gcloud` rejects an over-long id, but
    only at create time, long after this file was wired.
+6. **`environment:`** — the GitHub environment the job runs in, mapped from the branch to the same
+   name `environments.json` gives it. It decides the subject of the token the job presents to GCP
+   (`repo:<owner>/<repo>:environment:<name>`), so `<deployer-SA>` can be bound to that subject
+   instead of to the whole repository. A repository binding lets a workflow on any branch act as
+   the deployer; an environment binding lets only a job in that environment, and the environment's
+   own deployment-branch rule says which branch may run one. A branch the map does not name
+   has no environment to run in, so it never gets that subject. The binding is part of Workload
+   Identity Federation, `GCP-SETUP.md` §2.
 
 ```yaml
 deploy:
@@ -166,6 +174,9 @@ deploy:
   needs: version-and-tag
   if: github.event_name == 'push' && needs.version-and-tag.outputs.tag != ''
   runs-on: ubuntu-latest
+  # branch → environment name, as environments.json has it. GitHub reads this before any step runs,
+  # so it cannot come from the manifest: a new environment is a row there AND an entry here.
+  environment: ${{ fromJSON('{"main":"production","dev":"staging"}')[github.ref_name] }}
   permissions: { contents: read, id-token: write } # id-token for WIF
   env:
     PROJECT_ID: <project>

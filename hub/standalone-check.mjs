@@ -24,7 +24,8 @@ const ids = process.argv.slice(2).length
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort();
-const BUILT = /(^|\/)(node_modules|dist|coverage|out|bin|obj|public)(\/|$)/;
+const BUILT =
+  /(^|\/)(node_modules|dist|coverage|out|bin|obj|public|\.venv|__pycache__|\.\w+_cache)(\/|$)/;
 
 let failed = 0;
 for (const id of ids) {

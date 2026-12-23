@@ -10,7 +10,8 @@ const templatesDir = join(repoRoot, 'templates');
 const ids = readdirSync(templatesDir).filter((id) =>
   statSync(join(templatesDir, id)).isDirectory(),
 );
-const SKIP = /(^|\/)(node_modules|dist|coverage|bin|obj|out|public)(\/|$)|package-lock\.json$/;
+const SKIP =
+  /(^|\/)(node_modules|dist|coverage|bin|obj|out|public|\.venv|__pycache__|\.\w+_cache)(\/|$)|package-lock\.json$|uv\.lock$/;
 
 /** Every file in a template a person wrote (not installs, builds or lockfiles). */
 function sourceFiles(dir: string, base = dir): string[] {

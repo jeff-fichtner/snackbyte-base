@@ -17,7 +17,7 @@ export const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 /** Paths a fresh clone of this repo would not have (installs, builds, local env files, git). */
 const NOT_IN_A_CLONE =
-  /(^|\/)(node_modules|dist|coverage|out|bin|obj|\.git)(\/|$)|(^|\/)\.env\.[^/]*$|(^|\/)server\/public(\/|$)/;
+  /(^|\/)(node_modules|dist|coverage|out|bin|obj|\.venv|__pycache__|\.\w+_cache|\.git)(\/|$)|(^|\/)\.env\.[^/]*$|(^|\/)server\/public(\/|$)/;
 
 /** Copies this repo, as a fresh clone would hold it, to `dest`. */
 export function copyRepo(dest: string): void {

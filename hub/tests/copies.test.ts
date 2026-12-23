@@ -11,6 +11,7 @@ const COPIES: Record<string, string[]> = {
     'templates/web-react/environments.json',
     'templates/server-node/environments.json',
     'templates/server-dotnet/environments.json',
+    'templates/server-python/environments.json',
   ],
   '.nvmrc': ['.nvmrc', 'templates/web-react/.nvmrc', 'templates/server-node/.nvmrc'],
   'env-guard.mjs': [

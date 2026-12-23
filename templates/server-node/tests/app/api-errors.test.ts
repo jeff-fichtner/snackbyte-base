@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { createWriteStream } from 'node:fs';
-import { request as httpRequest, type Server } from 'node:http';
+import { once } from 'node:events';
+import { Agent, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express, { type Express } from 'express';
 import request from 'supertest';
@@ -161,19 +162,23 @@ describe('any other error under /api names its status alone, and is logged', () 
   it('answers while an upload is still arriving, and takes the rest of it', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { port } = server.address() as AddressInfo;
+    const agent = new Agent();
     const upload = httpRequest({
+      agent,
       host: '127.0.0.1',
       port,
       method: 'POST',
       path: '/api/probe/upload',
     });
-    const status = new Promise((resolve, reject) => {
-      upload.on('response', (res) => resolve(res.resume().statusCode)).on('error', reject);
-    });
-    const sent = new Promise((resolve) => upload.on('finish', resolve));
+    const answered = once(upload, 'response') as Promise<[IncomingMessage]>;
+    const sent = once(upload, 'finish');
     upload.end(Buffer.alloc(30_000_000));
     await sent;
-    expect(await status).toBe(500);
+    const [res] = await answered;
+    expect(res.statusCode).toBe(500);
+    await once(res.resume(), 'end');
+    // A connection left open keeps the server from closing for seconds.
+    agent.destroy();
   });
 
   it('closes the connection when the answer had already begun', async () => {

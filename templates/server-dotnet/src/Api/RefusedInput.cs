@@ -45,9 +45,10 @@ public static partial class RefusedInput
     private static string Describe(BadHttpRequestException refusal, HttpContext context)
     {
         var endpoint = context.GetEndpoint();
-        if (refusal.InnerException is JsonException problem)
+        var refusedBody = RefusedBody().Match(refusal.Message);
+        if (refusedBody.Success && refusal.InnerException is JsonException problem)
         {
-            var body = FindField(endpoint, RefusedBody().Match(refusal.Message).Groups["name"].Value)?.Type;
+            var body = FindField(endpoint, refusedBody.Groups["name"].Value)?.Type;
             var options = context.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value;
             return DescribeJson(problem, body, options.SerializerOptions);
         }
@@ -64,8 +65,16 @@ public static partial class RefusedInput
             return $"{field.Place}: {why}";
         }
 
-        // Reading the body is all that the framework refuses with a cause.
-        return refusal.InnerException is null ? refusal.Message : $"body: {refusal.Message}";
+        // A class filled from a form is refused by a type the framework keeps to itself.
+        if (refusal.InnerException?.GetType().Name == "FormDataMappingException")
+        {
+            var formField = RefusedFormField().Match(refusal.Message);
+            return formField.Success
+                ? $"body.{formField.Groups["name"].Value}: Input has the wrong type"
+                : $"body: {refusal.Message}";
+        }
+
+        return UnreadableForm().IsMatch(refusal.Message) ? $"body: {refusal.Message}" : refusal.Message;
     }
 
     private static string DescribeType(Type type)
@@ -139,6 +148,12 @@ public static partial class RefusedInput
             return null;
         }
 
+        // Of a dictionary, it can be the key that was refused, unless any text is one.
+        if (shape.Kind == JsonTypeInfoKind.Dictionary && type.GetGenericArguments().FirstOrDefault() != typeof(string))
+        {
+            return null;
+        }
+
         return shape.Kind == JsonTypeInfoKind.Object
             ? shape.Properties
                 .FirstOrDefault(property => string.Equals(property.Name, step, StringComparison.OrdinalIgnoreCase))
@@ -154,15 +169,16 @@ public static partial class RefusedInput
     private static (string Place, Type Type)? FindField(Endpoint? endpoint, string name)
     {
         var parameters = endpoint?.Metadata.GetMetadata<MethodInfo>()?.GetParameters() ?? [];
-        var declarations = parameters
-            .SelectMany(Declarations)
-            .Where(declaration => string.Equals(declaration.Name, name, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        if (declarations.Count == 0)
+        var parameter = parameters.FirstOrDefault(parameter => Declarations(parameter).Any(declaration => declaration.Name == name));
+        if (parameter is null)
         {
             return null;
         }
 
+        // A group's property and the constructor parameter that sets it can differ by case.
+        var declarations = Declarations(parameter)
+            .Where(declaration => string.Equals(declaration.Name, name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
         var type = declarations[0].Type;
         var attributes = declarations
             .SelectMany(declaration => declaration.Source.GetCustomAttributes(inherit: true))
@@ -228,6 +244,13 @@ public static partial class RefusedInput
 
     [GeneratedRegex("""^Failed to read parameter "[^"]* (?<name>\w+)" from the request body as JSON\.$""")]
     private static partial Regex RefusedBody();
+
+    // The refused value comes first and can hold anything, so the name is the last one quoted.
+    [GeneratedRegex("^The value '.*' is not valid for '(?<name>[^']*)'\\.$", RegexOptions.Singleline)]
+    private static partial Regex RefusedFormField();
+
+    [GeneratedRegex("""^(?:Failed to read|Invalid anti-forgery token found when reading) parameter "[^"]+" from the request body as form\.$""")]
+    private static partial Regex UnreadableForm();
 
     // The type can hold spaces; the name is the last word in the quotes. The refused value follows, so
     // the text is matched from its start only as far as it is the framework's.

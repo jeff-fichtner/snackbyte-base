@@ -56,10 +56,12 @@ An endpoint is a handler in its own file under `src/Api`, mapped in `Program.cs`
    Only the first parameter refused is named. The reason can quote part of what was sent.
    - Leave a route value's type to the parameter (`/api/devices/{number}`, `int number`): a constraint
      in the route (`{number:int}`) makes a value that does not fit an unmapped path, a 404.
-   - A field the body must hold is a `required` property; one left out is otherwise its type's
-     default.
-   - `RefusedInput.cs` writes these answers. A body over the server's size limit is a 413 with no body,
-     and one sent as another media type than the endpoint takes is the 404 of an unmapped path.
+   - A field a JSON body must hold is a `required` property; one left out is otherwise its type's
+     default. A `null` sent for a `required` string or class still reaches the method, and `required`
+     does nothing on a class filled from a form: check those in the method.
+   - `RefusedInput.cs` writes these answers. A body the server cannot read (over its size limit, a 413,
+     or a broken multipart form, a 400) is answered with no body, and one sent as another media type
+     than the endpoint takes is the 404 of an unmapped path.
 4. Test it in `tests/Api.Tests` the way `EndpointTests.cs` does: start the app with `ApiFactory`,
    call it with the client it gives, and check the status and the JSON.
 

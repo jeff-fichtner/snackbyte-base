@@ -86,6 +86,7 @@ public sealed class RefusedInputTests
     [InlineData("""{"count":1,"day":"soon"}""", "body.day: Input should be a valid DateOnly")]
     [InlineData("""{"count":1,"parts":[{"count":1},{"count":"x"}]}""", "body.parts.1.count: Input should be a valid Int32")]
     [InlineData("""{"count":1,"labels":{"a":1,"b":"x"}}""", "body.labels.b: Input should be a valid Int32")]
+    [InlineData("""{"count":1,"floors":{"x":"a"}}""", "body.floors.x: Input has the wrong type")]
     [InlineData("""{"count":1,"parts":"x"}""", "body.parts: Input should be a valid List")]
     [InlineData("""{"count":1,"severity":"Purple"}""", "body.severity: Input should be a valid Severity")]
     public async Task ARefusedFieldOfARecord_IsDescribedByItsOwnType(string body, string error)
@@ -146,10 +147,33 @@ public sealed class RefusedInputTests
             "query.limit: Input should be a valid Int32");
     }
 
-    [Fact]
-    public async Task AnEndpointsOwnBadRequestException_KeepsItsStatusAndMessage()
+    [Theory]
+    [InlineData("Floor=x", "body.Floor: Input has the wrong type")]
+    [InlineData("Floor=1&Door.Width=is+not+valid+for+%27Floor%27.", "body.Width: Input has the wrong type")]
+    public async Task ARefusedFieldOfAFormClass_IsNamedWithoutItsValue(string form, string error)
     {
-        await AssertRefused(Get("/api/teapot"), "Short and stout", status: (HttpStatusCode)418);
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/form/room")
+        {
+            Content = new StringContent(form, Encoding.UTF8, "application/x-www-form-urlencoded"),
+        };
+
+        await AssertRefused(request, error);
+    }
+
+    [Theory]
+    [InlineData("alone")]
+    [InlineData("json")]
+    [InlineData("format")]
+    public async Task AnEndpointsOwnBadRequestException_KeepsItsStatusAndMessage(string cause)
+    {
+        await AssertRefused(Get($"/api/teapot/{cause}"), "Short and stout", status: (HttpStatusCode)418);
+    }
+
+    [Fact]
+    public async Task NamesThatDifferByCase_AreToldApart()
+    {
+        await AssertRefused(Get("/api/mixed/x"), "path.id: Input should be a valid Int32");
+        await AssertRefused(Get("/api/mixed/1?filter-id=x"), "query.filter-id: Input should be a valid Int32");
     }
 
     [Fact]
@@ -214,7 +238,14 @@ public sealed class RefusedInputTests
         app.MapPost("/api/orders", (Order order) => order.Count);
         app.MapPost("/api/form", ([FromForm] int floor) => floor).DisableAntiforgery();
         app.MapPost("/api/upload", (IFormFile plan) => plan.Length).DisableAntiforgery();
-        app.MapGet("/api/teapot", string () => throw new BadHttpRequestException("Short and stout", 418));
+        app.MapPost("/api/form/room", ([FromForm] Room room) => room.Floor).DisableAntiforgery();
+        app.MapGet("/api/mixed/{id}", (int id, [AsParameters] Filter filter) => id);
+        app.MapGet("/api/teapot/{cause}", string (string cause) => throw (cause switch
+        {
+            "json" => new BadHttpRequestException("Short and stout", 418, new JsonException("cause")),
+            "format" => new BadHttpRequestException("Short and stout", 418, new FormatException("cause")),
+            _ => new BadHttpRequestException("Short and stout", 418),
+        }));
     }
 
     private enum Severity
@@ -228,7 +259,22 @@ public sealed class RefusedInputTests
         DateOnly? Day,
         List<Order>? Parts,
         Dictionary<string, int>? Labels,
+        Dictionary<int, string>? Floors,
         Severity? Severity);
+
+    private sealed record Filter([FromQuery(Name = "filter-id")] int? Id);
+
+    private sealed class Door
+    {
+        public int Width { get; set; }
+    }
+
+    private sealed class Room
+    {
+        public int Floor { get; set; }
+
+        public Door? Door { get; set; }
+    }
 
     private sealed record Grouped(int Number, int Limit, [FromQuery(Name = "page-size")] int? PageSize);
 

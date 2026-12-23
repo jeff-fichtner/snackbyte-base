@@ -30,12 +30,17 @@ and `BUILD_DATE` is missing. A build made for none reports `0.0.0-dev`, `dev` an
 A refused input's `error` in the C# server names where the value was sent, then the field, then why:
 `query.limit: Input should be a valid Int32`, `path.number: ...`, `body.owner.floor: Field required`,
 or `body: ...` for the body as a whole; a header an endpoint declares is named the same way. It names
-the first parameter refused, and every required property missing from one object of a body, joined
-with `; `. The refused value itself is left out, though a reason can quote part of it. The status is
-the framework's own, in every host environment. Three refusals are not in this shape: a value a route
-constraint refuses (`{number:int}`) and a body of another media type match no endpoint, so they are
-the `404` of an unknown path, and a body that cannot be read off the connection, one over the
-server's size limit (`413`) for example, has an empty body.
+the first parameter refused, and the required properties missing from one object of a JSON body (the
+first few, when there are many), joined with `; `. A field of a class filled from a form is named by
+its own name alone, without the classes that hold it. The refused value itself is left out, though a
+reason can quote part of it. The status is the framework's own, in every host environment.
+
+Some refusals on the C# server are not in this shape. A value a route constraint refuses
+(`{number:int}`) and a body of another media type match no endpoint, so they are the `404` of an
+unknown path. A body the server cannot read, one over its size limit (`413`) or a broken multipart
+form (`400`), is answered with an empty body, and one that names an unknown charset is a `500`. What
+an endpoint's own code refuses with a `BadHttpRequestException`, or a type's own `BindAsync` leaves
+out, is `{ "error" }` with that text as it is.
 
 With no API (server-node `--api=no`), `/api/...` is not special: it falls through to `index.html`.
 

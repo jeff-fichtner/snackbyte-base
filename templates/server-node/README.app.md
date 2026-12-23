@@ -46,11 +46,13 @@ An endpoint is a function in its own file under `src/routes/`, given a route in
    - a body over the parser's size limit: 413, and one in an unknown charset or encoding: 415, both
      starting `body: `
 
-   The reason can quote part of what was sent.
+   The reason can quote part of what was sent. `express.json()` takes only an object or an array, and
+   an empty body reaches the function as `{}`.
 
 4. Test it in `tests/app/` the way `server-smoke.test.ts` does: start the app with `listenLocally`,
    call it with supertest, and check the status and the JSON.
 
-An error an endpoint throws is answered with its status's name alone and logged whole: its message
-never reaches the client. One with no status is a 500, `{ "error": "Internal Server Error" }`. This
-is `src/routes/errors.ts`, which `src/server.ts` mounts after the routes.
+An error an endpoint throws is answered with its status's name alone, and its stack trace is logged:
+its message never reaches the client. One with no status is a 500,
+`{ "error": "Internal Server Error" }`. This is `src/routes/errors.ts`, which `src/server.ts` mounts
+after the routes.

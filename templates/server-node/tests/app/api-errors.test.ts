@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
-import type { Server } from 'node:http';
+import { createWriteStream } from 'node:fs';
+import { request as httpRequest, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import express, { type Express } from 'express';
 import request from 'supertest';
 import { createApp } from '../../src/server.js';
@@ -32,6 +34,20 @@ vi.mock('../../src/routes/index.js', async (importActual) => {
       });
       app.get('/api/probe/odd-status', () => {
         throw Object.assign(new Error('secret detail'), { status: 200, statusCode: 499 });
+      });
+      app.get('/api/probe/set-status', (_req, res) => {
+        res.status(503);
+        throw new Error('secret detail');
+      });
+      app.get('/api/probe/headers', () => {
+        const headers = { 'Retry-After': '30' };
+        throw Object.assign(new Error('secret detail'), { status: 429, headers });
+      });
+      app.get('/api/probe/credentials', () => {
+        throw Object.assign(new Error('upstream'), { config: { authorization: 'Bearer secret' } });
+      });
+      app.post('/api/probe/upload', (req, _res, next) => {
+        req.pipe(createWriteStream('/no/such/folder/file').on('error', next));
       });
       app.get('/api/probe/not-an-error', () => {
         throw 'secret detail';
@@ -94,6 +110,16 @@ describe('input the server refuses says where and why', () => {
     expectJsonError(res, 415, 'body: unsupported charset "NOPE"');
   });
 
+  it('answers 400 for a compressed body that does not decompress', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(server)
+      .post('/api/probe/body')
+      .set({ 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' })
+      .send('{"a":1}');
+    expectJsonError(res, 400, 'body: incorrect header check');
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it('takes a JSON body and an encoded path', async () => {
     expect((await post('{"a":1}')).body).toEqual({ received: { a: 1 } });
     expect((await request(server).get('/api/probe/path/a%20b')).body).toEqual({ id: 'a b' });
@@ -107,7 +133,8 @@ describe('any other error under /api names its status alone, and is logged', () 
     ['own-decode', 500, 'Internal Server Error'],
     ['not-an-error', 500, 'Internal Server Error'],
     ['half-described', 500, 'Internal Server Error'],
-    ['odd-status', 500, 'Internal Server Error'],
+    ['odd-status', 499, '499'],
+    ['set-status', 503, 'Service Unavailable'],
     ['status', 409, 'Conflict'],
     ['missing-file', 404, 'Not Found'],
   ])('%s: %i', async (probe, status, error) => {
@@ -116,6 +143,37 @@ describe('any other error under /api names its status alone, and is logged', () 
     expectJsonError(res, status, error);
     expect(res.headers['content-encoding']).toBeUndefined();
     expect(log).toHaveBeenCalledOnce();
+  });
+
+  it('sends the headers the error carries', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(server).get('/api/probe/headers');
+    expectJsonError(res, 429, 'Too Many Requests');
+    expect(res.headers['retry-after']).toBe('30');
+  });
+
+  it("logs the stack trace without the error's other properties", async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await request(server).get('/api/probe/credentials');
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Error: upstream\n +at /));
+  });
+
+  it('answers while an upload is still arriving, and takes the rest of it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { port } = server.address() as AddressInfo;
+    const upload = httpRequest({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: '/api/probe/upload',
+    });
+    const status = new Promise((resolve, reject) => {
+      upload.on('response', (res) => resolve(res.resume().statusCode)).on('error', reject);
+    });
+    const sent = new Promise((resolve) => upload.on('finish', resolve));
+    upload.end(Buffer.alloc(30_000_000));
+    await sent;
+    expect(await status).toBe(500);
   });
 
   it('closes the connection when the answer had already begun', async () => {

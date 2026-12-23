@@ -14,15 +14,23 @@ const bodyRefusals = new Set<unknown>([
   'request.size.invalid',
 ]);
 
-/** The status an error carries, as Express reads it, or 500 when it carries no error status. */
-function statusOf(error: unknown): number {
+/**
+ * The status to answer with, chosen as Express does: the one the error carries, else the one the
+ * endpoint had set, else 500.
+ */
+function statusOf(error: unknown, set: number): number {
   const { status, statusCode } = Object(error) as { status?: unknown; statusCode?: unknown };
-  for (const candidate of [status, statusCode]) {
-    if (typeof candidate === 'number' && candidate >= 400 && candidate in STATUS_CODES) {
-      return candidate;
-    }
-  }
-  return 500;
+  const found = [status, statusCode, set].find(
+    (candidate) =>
+      Number.isInteger(candidate) && Number(candidate) >= 400 && Number(candidate) < 600,
+  );
+  return found === undefined ? 500 : Number(found);
+}
+
+/** The headers an error carries for its answer, such as `Retry-After` or `Content-Range`. */
+function headersOf(error: unknown): Record<string, string> {
+  const { headers } = Object(error) as { headers?: unknown };
+  return typeof headers === 'object' ? { ...(headers as Record<string, string>) } : {};
 }
 
 /**
@@ -31,11 +39,15 @@ function statusOf(error: unknown): number {
  * which is not for the client.
  */
 function describeRefusal(error: unknown): string | undefined {
-  if (!(error instanceof Error)) return undefined;
+  // Express gives what it refuses a status. An error without one is a bug in an endpoint's own code.
+  if (!(error instanceof Error) || !('status' in error)) return undefined;
   if ('type' in error && bodyRefusals.has(error.type)) return `body: ${error.message}`;
-  // Express gives a path value it cannot decode a status. A URIError without one is a bug in an
-  // endpoint's own code.
-  if (error instanceof URIError && 'status' in error) return `path: ${error.message}`;
+  // A compressed body that does not decompress: zlib's error, which has a number and, unlike a file
+  // system error, no system call.
+  if (error.status === 400 && 'errno' in error && !('syscall' in error)) {
+    return `body: ${error.message}`;
+  }
+  if (error instanceof URIError) return `path: ${error.message}`;
   return undefined;
 }
 
@@ -44,18 +56,25 @@ function describeRefusal(error: unknown): string | undefined {
  * Express would send an HTML page that, outside production, shows the stack trace.
  *
  * Input Express refuses says where and why. Any other error is answered with its status's name
- * alone and logged whole. Express recognises an error handler by its four parameters.
+ * alone, and its stack trace is logged. Express recognises an error handler by its four parameters.
  */
-export const answerError: ErrorRequestHandler = (error: unknown, _req, res, next) => {
+export const answerError: ErrorRequestHandler = (error: unknown, req, res, next) => {
   // Too late for an answer of its own: Express logs the error and closes the connection.
   if (res.headersSent) {
     next(error);
     return;
   }
 
-  const status = statusOf(error);
+  const status = statusOf(error, res.statusCode);
   const refusal = describeRefusal(error);
-  if (refusal === undefined) console.error(error);
+  if (refusal === undefined) {
+    // The stack alone: an error's other properties can hold credentials or the request's body.
+    console.error(error instanceof Error ? error.stack : String(error));
+  }
+
+  // Read off a body still arriving, or a client that sends it all first never gets the answer.
+  req.unpipe();
+  req.resume();
 
   // What the endpoint said about the body it did not get to send.
   for (const header of ['Content-Encoding', 'Content-Language', 'Content-Range']) {
@@ -63,6 +82,7 @@ export const answerError: ErrorRequestHandler = (error: unknown, _req, res, next
   }
   res
     .status(status)
+    .set(headersOf(error))
     .type('json')
-    .json({ error: refusal ?? STATUS_CODES[status] });
+    .json({ error: refusal ?? STATUS_CODES[status] ?? String(status) });
 };

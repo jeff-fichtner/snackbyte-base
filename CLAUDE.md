@@ -24,7 +24,7 @@ hub plan: `specs/006-template-hub/plan.md`. The original single-template skeleto
 `specs/001-template-skeleton/plan.md` (history: its layout is what the hub split into templates).
 
 Active feature — the template hub (snackbyte-base composes an app from standalone templates under
-`templates/`: `web-react`, `server-node`, `server-dotnet`, `deploy-cloud-run`; the hub resolver
+`templates/`: `web-react`, `server-node`, `server-dotnet`, `server-python`, `deploy-cloud-run`; the hub resolver
 lives in `hub/`): `specs/006-template-hub/plan.md`
 
 Prior feature — consume the release-flow GitHub Action (the CI-side release flow is delegated to

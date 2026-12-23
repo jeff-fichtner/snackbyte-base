@@ -1,7 +1,7 @@
 # Contract: every server template
 
 What a web part, a deploy template and the app's own code can rely on, whichever server the app has.
-server-node and server-dotnet both meet it; their tests assert it.
+server-node, server-dotnet and server-python all meet it; their tests assert it.
 
 ## HTTP
 
@@ -21,6 +21,10 @@ profile). In the image both report `APP_VERSION`; a local root `start` reports `
 `0.0.0` (C#), and the composition tests assert each; `commit` is `BUILD_GIT_COMMIT` or `dev`; `buildDate` is `BUILD_DATE` or `dev`;
 `environment` is the baked environment name.
 
+The Python server's notion of a production run is a build made for an environment (`APP_ENV_NAME`
+set). It has no fallback there: startup fails naming whichever of `APP_VERSION`, `BUILD_GIT_COMMIT`
+and `BUILD_DATE` is missing. A build made for none reports `0.0.0-dev`, `dev` and `dev`.
+
 With no API (server-node `--api=no`), `/api/...` is not special: it falls through to `index.html`.
 
 With no web build present, the fallback is a 404; the API still answers.
@@ -36,4 +40,5 @@ With no web build present, the fallback is a 404; the API still answers.
 ## Identity accessor for server code
 
 Node: `env` from `src/env.ts` (`name`, `isPublicFace`, `is(name)`). C#: the `AppEnvironment` service
-(`Name`, `IsPublicFace`, `Noindex`, `Is(name)`), injected.
+(`Name`, `IsPublicFace`, `Noindex`, `Is(name)`), injected. Python: `ENVIRONMENT` from `api/baked.py`
+(`name`, `is_public_face`, `noindex`, `is_(name)`).

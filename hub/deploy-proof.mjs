@@ -38,7 +38,7 @@ import { spawnSync } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const NOT_IN_A_CLONE =
-  /(^|\/)(node_modules|dist|coverage|out|bin|obj|\.git)(\/|$)|(^|\/)\.env\.[^/]*$|(^|\/)server\/public(\/|$)/;
+  /(^|\/)(node_modules|dist|coverage|out|bin|obj|\.venv|__pycache__|\.\w+_cache|\.git)(\/|$)|(^|\/)\.env\.[^/]*$|(^|\/)server\/public(\/|$)/;
 const TAG = 'v0.1.0-dev';
 const STATE = '.proof.json';
 

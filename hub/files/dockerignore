@@ -5,6 +5,9 @@
 **/coverage/
 **/bin/
 **/obj/
+**/.venv/
+**/__pycache__/
+**/.*_cache/
 server/out/
 server/public/
 .git/

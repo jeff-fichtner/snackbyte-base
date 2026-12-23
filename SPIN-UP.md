@@ -22,7 +22,8 @@ node --version   # expect v26.x
 There is nothing to install before resolving. A C# server also needs the .NET 10 SDK
 (`dotnet --list-sdks` shows a `10.0.` line) once you install the composed app. An app that must run
 on an older .NET (a client's, say) changes one setting after composing: see the server's README,
-"The .NET release".
+"The .NET release". A Python server needs [uv](https://docs.astral.sh/uv/) instead (`uv --version`),
+which fetches Python 3.14 itself when the machine has none.
 
 > **Not putting this app at the repo root?** The hub assumes the app _is_ the repo. If you're
 > nesting it in a subdirectory of an existing repo, read [SUBDIR-LAYOUT.md](SUBDIR-LAYOUT.md)
@@ -43,6 +44,8 @@ decisions, not preferences with a default — make them deliberately.
   (starting with `/api/health` and `/api/version`).
 - **`dotnet`** — a C# server (.NET 10 ASP.NET Core minimal API, tested with xUnit) serves the front
   end AND the API under `/api`, with the same endpoints.
+- **`python`** — a Python server (Python 3.14, FastAPI, tested with pytest) serves the front end AND
+  the API under `/api`, with the same endpoints.
 - **`none`** — no API. A small Node + Express server still serves the built front end; there is
   just no `/api`.
 
@@ -58,7 +61,7 @@ page `<title>` (prettify the title later in `web/index.html`) and names the app'
 Then run the resolver (all three required):
 
 ```bash
-npm run init -- --api=<node|dotnet|none> --render=<prerender|dynamic> --name=<repo-slug>
+npm run init -- --api=<node|dotnet|python|none> --render=<prerender|dynamic> --name=<repo-slug>
 ```
 
 It checks every choice before changing anything, then: moves the chosen front end and server into

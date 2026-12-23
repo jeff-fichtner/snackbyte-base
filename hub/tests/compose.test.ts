@@ -20,7 +20,7 @@ import {
   waitFor,
 } from './helpers';
 
-type Api = 'node' | 'dotnet' | 'none';
+type Api = 'node' | 'dotnet' | 'python' | 'none';
 type Render = 'prerender' | 'dynamic';
 interface Combo {
   api: Api;
@@ -37,21 +37,30 @@ const COMBOS: Combo[] = [
   { api: 'none', render: 'dynamic', port: 8263, checkAll: true },
   { api: 'dotnet', render: 'prerender', port: 8264, checkAll: true },
   { api: 'dotnet', render: 'dynamic', port: 8265, checkAll: false },
+  { api: 'python', render: 'prerender', port: 8266, checkAll: true },
+  { api: 'python', render: 'dynamic', port: 8267, checkAll: false },
 ];
 
 /** The template each server choice composes into server/. */
 const SERVER: Record<Api, string> = {
   node: 'server-node',
   dotnet: 'server-dotnet',
+  python: 'server-python',
   none: 'server-node',
 };
 
 /**
  * What /api/version reports in a local start: each server's own notion of a production run. The Node
  * server reports the dev version unless NODE_ENV or CI says otherwise; the C# server's host
- * environment is Production outside a Development launch profile.
+ * environment is Production outside a Development launch profile. The Python server reports the dev
+ * version for a build made for no environment.
  */
-const LOCAL_VERSION: Record<Api, string> = { node: '0.0.0-dev', dotnet: '0.0.0', none: '' };
+const LOCAL_VERSION: Record<Api, string> = {
+  node: '0.0.0-dev',
+  dotnet: '0.0.0',
+  python: '0.0.0-dev',
+  none: '',
+};
 
 const read = (dir: string, rel: string) => readFileSync(join(dir, rel), 'utf8');
 const json = (dir: string, rel: string) => JSON.parse(read(dir, rel));
@@ -160,6 +169,7 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
     }
     expect(existsSync(join(dir, 'server/src/routes'))).toBe(api === 'node');
     expect(existsSync(join(dir, 'server/Api.sln'))).toBe(api === 'dotnet');
+    expect(existsSync(join(dir, 'server/pyproject.toml'))).toBe(api === 'python');
   });
 
   it('roots the app: version 0.1, no dependencies, a script per part', () => {
@@ -192,7 +202,8 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
     expect(Object.keys(lock.packages)).toEqual(['']);
     expect(json(dir, 'web/package.json').name).toBe('demo-web');
     expect(json(dir, 'web/package-lock.json').name).toBe('demo-web');
-    if (api !== 'dotnet') expect(json(dir, 'server/package.json').name).toBe('demo-server');
+    if (SERVER[api] === 'server-node')
+      expect(json(dir, 'server/package.json').name).toBe('demo-server');
   });
 
   it("holds the app's one .env, naming its own 1Password item", () => {
@@ -216,7 +227,7 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
   });
 
   it('gets the image recipe for its server, and the Cloud Run deploy files', () => {
-    const recipe = api === 'dotnet' ? 'Dockerfile.dotnet' : 'Dockerfile.node';
+    const recipe = api === 'none' ? 'Dockerfile.node' : `Dockerfile.${api}`;
     expect(read(dir, 'Dockerfile')).toBe(read(repoRoot, `hub/files/${recipe}`));
     for (const file of ['cloudbuild.yaml', 'DEPLOY.md']) {
       expect(read(dir, file)).toBe(read(repoRoot, `templates/deploy-cloud-run/${file}`));
@@ -236,7 +247,9 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
       'server/package.json',
       '.env',
     ].filter((rel) => existsSync(join(dir, rel)))) {
-      expect(read(dir, rel), rel).not.toMatch(/snackbyte-base|web-react|server-node|server-dotnet/);
+      expect(read(dir, rel), rel).not.toMatch(
+        /snackbyte-base|web-react|server-node|server-dotnet|server-python/,
+      );
     }
     for (const rel of [
       'README.md',
@@ -254,6 +267,7 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
       'web/scripts/build.mjs',
       'server/src/server.ts',
       'server/src/Api/Program.cs',
+      'server/api/app.py',
     ].filter((rel) => existsSync(join(dir, rel)))) {
       expect(read(dir, rel), rel).not.toMatch(/SPINUP/);
     }
@@ -286,6 +300,7 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
 describe.each([
   { api: 'node' as Api, vitePort: 8270, apiPort: 8271 },
   { api: 'dotnet' as Api, vitePort: 8272, apiPort: 8273 },
+  { api: 'python' as Api, vitePort: 8274, apiPort: 8275 },
 ])('the root dev command (--api=$api)', ({ api, vitePort, apiPort }) => {
   let dir: string;
   let dev: ChildProcess;

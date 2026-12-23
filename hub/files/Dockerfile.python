@@ -1,0 +1,86 @@
+# The app's image: the web part built to static files, served by the Python server in server/ (which
+# also serves the API under /api). The deploy builds it from the app root. Each part builds in its
+# own stage with its own toolchain; the runtime stage holds only the built server, the packages it
+# runs on and the web build.
+#
+# The environment and version arrive as build-args (cloudbuild.yaml passes them). Each part resolves
+# the environment's facets from the app's environments.json and bakes them, so the web build and the
+# server report the same environment; no build-arg overrides a facet. With no APP_ENV_NAME the build
+# resolves the 'local' identity (cloudbuild.yaml refuses to deploy without one). A server built for
+# an environment starts only with the version, commit and date its deploy sets (server/README.md).
+#
+# Every base image is pinned to its exact version and its digest, so a build gets exactly the image
+# it names; Dependabot proposes each newer one (README.md, "The base images"). The Python images'
+# major.minor is the release the server runs on: it must match server/.python-version
+# (server/README.md, "The Python release"). uv may not download another Python here, so a mismatch
+# stops the build at the install rather than shipping a server on the wrong release.
+ARG BUILD_GIT_COMMIT=unknown
+ARG BUILD_DATE=unknown
+ARG APP_ENV_NAME=
+ARG APP_VERSION=0.0.0
+
+# --- The web part -------------------------------------------------------------------------------
+FROM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
+WORKDIR /app
+
+# Install first, so a source-only change reuses this layer. NODE_ENV must NOT be production here, or
+# npm ci would skip devDependencies and the build tools would be missing.
+COPY web/package*.json web/
+RUN npm ci --prefix web
+
+COPY environments.json ./
+COPY web/ web/
+
+ARG BUILD_GIT_COMMIT
+ARG BUILD_DATE
+ARG APP_ENV_NAME
+ARG APP_VERSION
+ENV CI=true NODE_ENV=production APP_ENV_NAME=${APP_ENV_NAME} APP_VERSION=${APP_VERSION} \
+    BUILD_GIT_COMMIT=${BUILD_GIT_COMMIT} BUILD_DATE=${BUILD_DATE}
+RUN npm --prefix web run build
+
+# --- The server ---------------------------------------------------------------------------------
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
+
+FROM python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS server
+WORKDIR /app/server
+COPY --from=uv /uv /usr/local/bin/
+
+# The packages the server runs on, exactly as uv.lock pins them, in the folder the runtime stage
+# keeps them in (a virtual environment does not move). Installed first, so a source-only change
+# reuses this layer.
+ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 \
+    UV_PROJECT_ENVIRONMENT=/app/.venv
+COPY server/pyproject.toml server/uv.lock server/.python-version ./
+RUN uv sync --locked --no-dev
+
+COPY environments.json /app/
+COPY server/ ./
+
+# The build reads APP_ENV_NAME from its environment, checks it against the app's environments.json
+# (the folder above) and bakes it into the server.
+ARG APP_ENV_NAME
+ENV APP_ENV_NAME=${APP_ENV_NAME}
+RUN python build.py
+
+# --- The runtime --------------------------------------------------------------------------------
+FROM python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS runtime
+WORKDIR /app
+RUN useradd --system --no-create-home app
+
+# Ship only the built server, its packages and the web build it serves from wwwroot/: no tests, no
+# build script, no uv.
+COPY --from=server /app/.venv ./.venv
+COPY --from=server /app/server/out ./
+COPY --from=web /app/web/dist ./wwwroot
+
+# The virtual environment's Python runs the server, and its log lines are written as they happen.
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
+
+# The platform provides PORT (Cloud Run does); 8080 when run anywhere else.
+ENV PORT=8080
+EXPOSE 8080
+
+# Nothing in the app writes to its own files, so it runs without root.
+USER app
+CMD ["python", "-m", "api"]

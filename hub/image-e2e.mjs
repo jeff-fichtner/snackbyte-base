@@ -29,7 +29,7 @@ const choices = process.argv.slice(2).length
   : Object.keys(registry.roles.server.options);
 
 const NOT_IN_A_CLONE =
-  /(^|\/)(node_modules|dist|coverage|out|bin|obj|\.git)(\/|$)|(^|\/)\.env\.[^/]*$|(^|\/)server\/public(\/|$)/;
+  /(^|\/)(node_modules|dist|coverage|out|bin|obj|\.venv|__pycache__|\.\w+_cache|\.git)(\/|$)|(^|\/)\.env\.[^/]*$|(^|\/)server\/public(\/|$)/;
 const VERSION = '9.8.7';
 const COMMIT = 'abc1234';
 const DATE = '2026-11-17T00:00:00Z';

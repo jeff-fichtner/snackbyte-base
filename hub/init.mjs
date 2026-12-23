@@ -2,7 +2,7 @@
  * The hub's one-time spin-up resolver. Composes this copy of snackbyte-base into an app, in place,
  * from the templates under templates/, then removes itself and everything else that is not the app:
  *
- *   npm run init -- --api=<node|dotnet|none> --render=<prerender|dynamic> --name=<repo-slug>
+ *   npm run init -- --api=<node|dotnet|python|none> --render=<prerender|dynamic> --name=<repo-slug>
  *
  * Every choice is required; there are no defaults (they are identity decisions, made deliberately).
  * Every choice and every template it needs is checked before any file changes, so a refused run

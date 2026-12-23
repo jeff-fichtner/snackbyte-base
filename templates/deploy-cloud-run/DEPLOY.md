@@ -254,8 +254,9 @@ image `<service>:<TAG>-<sha>`, pushes to Artifact Registry and records the **dig
 assigned, and `gcloud run deploy`s that digest with
 `--ingress=internal-and-cloud-load-balancing` (locks the service to the LB on every deploy),
 `--service-account=${_RUN_SA}` (the runtime identity, named on every revision), and
-runtime env (`NODE_ENV=production`, which a Node server reads and a C# server ignores, since its
-host environment is already Production in the image; `APP_VERSION`, commit/date). The environment
+runtime env (`NODE_ENV=production`, which a Node server reads, a C# server ignores, since its
+host environment is already Production in the image, and a Python server has no use for;
+`APP_VERSION`, commit/date, which a Python server does not start without). The environment
 identity is
 **baked at build time**, not a runtime label, and no build-arg overrides a facet: the chip, the
 noindex header and `/api/version` all follow `environments.json`. It does **not** grant the

@@ -1,4 +1,4 @@
-# Keeps two kinds of pins current, weekly, against dev, the branch work lands on:
+# Keeps three kinds of pins current, weekly, against dev, the branch work lands on:
 #
 # - The SHA-pinned actions in .github/workflows/: Dependabot rewrites each pin and the release
 #   comment beside it when a new release lands. A major arrives on its own and waits for review,
@@ -6,9 +6,12 @@
 # - The base images of the image recipes in hub/files/ (the Dockerfiles apps get), each pinned to
 #   its exact version and digest: Dependabot moves the tag and digest together. A new major (Node
 #   or .NET) arrives on its own and waits for review: moving to it is a deliberate change. .NET
-#   moves only to long-term support releases, so the `ignore` entry below skips 11. The merge gate
-#   does not build images, so before merging a bump, run `npm run e2e:image`, which builds and
-#   checks every recipe on the new base.
+#   moves only to long-term support releases, so the `ignore` entry below skips 11. A new Python
+#   release (3.15 after 3.14) is never proposed: the server's .python-version, its lockfile and its
+#   image move together, by hand. The merge gate does not build images, so before merging a bump,
+#   run `npm run e2e:image`, which builds and checks every recipe on the new base.
+# - The Python server template's packages, pinned in its uv.lock. Its gate runs in the merge gate, so
+#   a bump that breaks it shows there.
 #
 # Minor and patch bumps of each kind arrive grouped in one pull request. (Security updates ignore
 # target-branch: GitHub opens them against the default branch.)
@@ -16,9 +19,9 @@
 # THIS REPO'S OWN CONFIG, like ci-cd.yml beside it: the hub resolver deletes it, because an app's
 # workflow — and the Dependabot config that keeps its pins moving — is installed per repo (see the
 # Cloud Run deploy template's DEPLOY.md, "Pinned actions"). Security updates need no entry here:
-# GitHub opens them for every lockfile in the repo, each template's included. The templates'
-# packages get no version-update entry; their base images do, because nothing else would ever move
-# a digest pin.
+# GitHub opens them for every lockfile in the repo, each template's included. The Node and C#
+# templates' packages get no version-update entry; every base image does, because nothing else would
+# ever move a digest pin.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -44,3 +47,14 @@ updates:
     ignore:
       - dependency-name: 'dotnet/*'
         versions: ['>= 11, < 12']
+      - dependency-name: 'python'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+  - package-ecosystem: uv
+    directory: /templates/server-python
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      python-minor-and-patch:
+        patterns: ['*']
+        update-types: ['minor', 'patch']

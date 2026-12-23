@@ -1,17 +1,18 @@
 /**
- * The deploy proof (live; run by a person, never by CI): a throwaway React + C# app composed from
- * this checkout, deployed through the Cloud Run deploy template to a non-production service,
- * checked, and deleted again. Four steps, each its own command, so creating and deleting are each
- * run deliberately:
+ * The deploy proof (live; run by a person, never by CI): a throwaway app, React with the server
+ * `--api` names, composed from this checkout, deployed through the Cloud Run deploy template to a
+ * non-production service, checked, and deleted again. Four steps, each its own command, so creating
+ * and deleting are each run deliberately:
  *
- *   node hub/deploy-proof.mjs compose --dir=<new folder>
+ *   node hub/deploy-proof.mjs compose --api=<node|dotnet|python> --dir=<new folder>
  *   node hub/deploy-proof.mjs create  --dir=<folder> --project=<id> --region=<region>
  *                                     --service=<service> --run-sa=<id> --deployer=<id> --env=<name>
  *   node hub/deploy-proof.mjs check   --dir=<folder> [--url=<base> to check a local run, no token]
  *   node hub/deploy-proof.mjs delete  --dir=<folder>
  *
- * compose: copies this checkout into the new folder, composes `--api=dotnet --render=prerender`
- * there, and commits it (the deploy names its build by commit).
+ * compose: copies this checkout into the new folder, composes it there with the server `--api`
+ * names and `--render=prerender`, and commits it (the deploy names its build by commit). `--api`
+ * takes the registry's server choices that have an API, since the checks call it.
  *
  * create: creates the runtime service account (`--run-sa`, an id) with the one project role Cloud
  * Run needs, lets the deploy identity (`--deployer`, an id) act as it, submits the app's own
@@ -35,10 +36,11 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { readRegistry } from './lib/manifest.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const NOT_IN_A_CLONE =
-  /(^|\/)(node_modules|dist|coverage|out|bin|obj|\.git)(\/|$)|(^|\/)\.env\.[^/]*$|(^|\/)server\/public(\/|$)/;
+  /(^|\/)(node_modules|dist|coverage|out|bin|obj|\.venv|__pycache__|\.\w+_cache|\.git)(\/|$)|(^|\/)\.env\.[^/]*$|(^|\/)server\/public(\/|$)/;
 const TAG = 'v0.1.0-dev';
 const STATE = '.proof.json';
 
@@ -94,19 +96,27 @@ async function settle(what, call) {
 const readState = (dir) => JSON.parse(readFileSync(join(dir, STATE), 'utf8'));
 const saveState = (dir, state) => writeFileSync(join(dir, STATE), JSON.stringify(state, null, 2));
 
-function compose({ dir }) {
+/** The server choices the proof can deploy: those with an API, which `check` calls. */
+function apiChoices() {
+  const { options } = readRegistry(join(root, 'hub')).roles.server;
+  return Object.keys(options).filter((name) => options[name].hasApi);
+}
+
+function compose({ api, dir }) {
+  const choices = apiChoices();
+  if (!choices.includes(api)) fail(`--api must be one of ${choices.join(', ')}`);
   if (existsSync(dir)) fail(`${dir} already exists; compose makes a new folder`);
   cpSync(root, dir, {
     recursive: true,
     filter: (src) => !NOT_IN_A_CLONE.test(src.slice(root.length)),
   });
-  run('node', ['hub/init.mjs', '--api=dotnet', '--render=prerender', '--name=hub-proof'], {
+  run('node', ['hub/init.mjs', `--api=${api}`, '--render=prerender', '--name=hub-proof'], {
     cwd: dir,
   });
   run('git', ['init', '-q', '-b', 'dev'], { cwd: dir });
   run('git', ['add', '-A'], { cwd: dir });
   run('git', ['commit', '-q', '-m', 'hub deploy proof'], { cwd: dir });
-  console.log(`\ncomposed a React + C# app in ${dir}`);
+  console.log(`\ncomposed a React app with the ${api} server in ${dir}`);
 }
 
 async function create(flags) {
@@ -405,7 +415,7 @@ function remove({ dir }) {
 }
 
 const STEPS = {
-  compose: { required: ['dir'], run: compose },
+  compose: { required: ['api', 'dir'], run: compose },
   create: {
     required: ['dir', 'project', 'region', 'service', 'run-sa', 'deployer', 'env'],
     run: create,

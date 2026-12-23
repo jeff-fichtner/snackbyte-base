@@ -1,14 +1,14 @@
 # Contract: the hub resolver
 
 ```text
-npm run init -- --api=<node|dotnet|none> --render=<prerender|dynamic> --name=<repo-slug>
+npm run init -- --api=<node|dotnet|python|none> --render=<prerender|dynamic> --name=<repo-slug>
 ```
 
 (`npm run init` is `node hub/init.mjs`; it needs no `npm install` first.)
 
 | Flag | Values | Owner | Required |
 |------|--------|-------|----------|
-| `--api` | `node`, `dotnet`, `none` | hub registry, server role | yes |
+| `--api` | `node`, `dotnet`, `python`, `none` | hub registry, server role | yes |
 | `--render` | `prerender`, `dynamic` | web-react's `choices` | yes |
 | `--name` | kebab-case repo slug | hub | yes |
 

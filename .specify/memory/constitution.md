@@ -1,6 +1,18 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 3.0.3 → 3.1.0 (2026-12-23)
+Bump rationale: MINOR — the Technology Stack gains a Python server template (Jeff, 2026-12-22,
+  request #94f12a). Its web framework is FastAPI as built; the choice among FastAPI, Django and Flask
+  is still Jeff's. No principle changes.
+Modified principles: VII (what the Python template pins and ships)
+Modified sections: Technology Stack (Python server template line)
+Propagated to: templates/server-python, the hub's registry, Python image recipe and tests, CI,
+  Dependabot, README.md, SPIN-UP.md, and the hub's contracts in spec 006.
+Follow-up TODOs: Jeff's choice of framework.
+
+Previous report (3.0.2 → 3.0.3) follows.
+
 Version change: 3.0.2 → 3.0.3 (2026-12-18)
 Bump rationale: PATCH — the Technology Stack's .NET release. Every Snackbyte .NET project, the C#
   server template included, is on one long-support release, .NET 10, and moves to .NET 12 together
@@ -221,7 +233,8 @@ Every app MUST agree on its runtimes and quality gates. Each template MUST pin i
 runtime and ship a runnable gate for its stack: the TypeScript templates pin Node 26
 LTS, are TypeScript throughout, and ship ESLint + Prettier and Vitest; the C# template
 pins the .NET SDK and ships format verification, a build that treats warnings as errors,
-and xUnit. Every template's gate MUST pass on a fresh, unmodified copy, and a composed
+and xUnit; the Python template pins its Python release and every package (uv's lockfile)
+and ships ruff, mypy in strict mode and pytest. Every template's gate MUST pass on a fresh, unmodified copy, and a composed
 app's root gate runs the env-file check and every part's gate. The repository MUST
 exclude build artifacts and dependencies from version control, and MUST NOT carry a
 secret value: the committed local environment file (`.env`) holds only plain config
@@ -272,6 +285,7 @@ The templates' stacks are fixed (deviation requires a constitution amendment):
 - **C# server template**: C# on the long-support .NET release (.NET 10 today), ASP.NET Core
   minimal API, xUnit, `dotnet format`. Every Snackbyte .NET project is on that one release and moves
   to the next long-support release (.NET 12) together; none uses a short-support release.
+- **Python server template**: Python 3.14, FastAPI on uvicorn, uv, pytest, ruff, mypy (strict).
 - **The hub and composed apps' root scripts**: Node (`.mjs`, built-ins only).
 - **Host**: Google Cloud Platform — Cloud Run (the default deploy template), Artifact
   Registry for images.
@@ -316,4 +330,4 @@ conflicts, the constitution wins.
   justification. The stack in Technology Stack is fixed — changing it is an amendment,
   not a per-app decision.
 
-**Version**: 3.0.3 | **Ratified**: 2026-05-31 | **Last Amended**: 2026-12-18
+**Version**: 3.1.0 | **Ratified**: 2026-05-31 | **Last Amended**: 2026-12-23

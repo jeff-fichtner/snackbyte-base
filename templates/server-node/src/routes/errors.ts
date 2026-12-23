@@ -1,4 +1,5 @@
 import { STATUS_CODES } from 'node:http';
+import { finished } from 'node:stream';
 import type { ErrorRequestHandler } from 'express';
 
 /**
@@ -72,17 +73,22 @@ export const answerError: ErrorRequestHandler = (error: unknown, req, res, next)
     console.error(error instanceof Error ? error.stack : String(error));
   }
 
-  // Read off a body still arriving, or a client that sends it all first never gets the answer.
+  // Answer once the request has all been read, as Express does. A client still sending its body can
+  // miss an answer that comes, with the connection's close, before it is done.
+  finished(req, () => {
+    // The endpoint may have answered after it passed the error on.
+    if (res.headersSent) return;
+
+    // What the endpoint said about the body it did not get to send.
+    for (const header of ['Content-Encoding', 'Content-Language', 'Content-Range']) {
+      res.removeHeader(header);
+    }
+    res
+      .status(status)
+      .set(headersOf(error))
+      .type('json')
+      .json({ error: refusal ?? STATUS_CODES[status] ?? String(status) });
+  });
   req.unpipe();
   req.resume();
-
-  // What the endpoint said about the body it did not get to send.
-  for (const header of ['Content-Encoding', 'Content-Language', 'Content-Range']) {
-    res.removeHeader(header);
-  }
-  res
-    .status(status)
-    .set(headersOf(error))
-    .type('json')
-    .json({ error: refusal ?? STATUS_CODES[status] ?? String(status) });
 };

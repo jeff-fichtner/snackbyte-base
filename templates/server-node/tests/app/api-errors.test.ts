@@ -47,6 +47,10 @@ vi.mock('../../src/routes/index.js', async (importActual) => {
       app.get('/api/probe/credentials', () => {
         throw Object.assign(new Error('upstream'), { config: { authorization: 'Bearer secret' } });
       });
+      app.get('/api/probe/answers-too', (_req, res, next) => {
+        next(new Error('secret detail'));
+        res.json({ answered: true });
+      });
       app.post('/api/probe/upload', (req, _res, next) => {
         req.pipe(createWriteStream('/no/such/folder/file').on('error', next));
       });
@@ -159,10 +163,13 @@ describe('any other error under /api names its status alone, and is logged', () 
     expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Error: upstream\n +at /));
   });
 
-  it('answers while an upload is still arriving, and takes the rest of it', async () => {
+  it.each([
+    ['closes', false],
+    ['keeps', true],
+  ])('answers a client that %s the connection once its upload is in', async (_name, keepAlive) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { port } = server.address() as AddressInfo;
-    const agent = new Agent();
+    const agent = new Agent({ keepAlive });
     const upload = httpRequest({
       agent,
       host: '127.0.0.1',
@@ -173,12 +180,17 @@ describe('any other error under /api names its status alone, and is logged', () 
     const answered = once(upload, 'response') as Promise<[IncomingMessage]>;
     const sent = once(upload, 'finish');
     upload.end(Buffer.alloc(30_000_000));
-    await sent;
-    const [res] = await answered;
+    const [[res]] = await Promise.all([answered, sent]);
     expect(res.statusCode).toBe(500);
     await once(res.resume(), 'end');
     // A connection left open keeps the server from closing for seconds.
     agent.destroy();
+  });
+
+  it('lets an answer the endpoint sends after its error stand', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(server).get('/api/probe/answers-too');
+    expect(res.body).toEqual({ answered: true });
   });
 
   it('closes the connection when the answer had already begun', async () => {

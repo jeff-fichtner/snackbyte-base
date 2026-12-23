@@ -38,10 +38,13 @@ tag means "passed checks and deployed to the public-face (production) environmen
 `environments.json`** — the derivation, the chip, the noindex header, and the baked identity all
 pick it up from there. `release.yml` needs it wired too, before its branch is created and pushed: its
 branch in the push trigger's `branches:` (a push to a branch not listed there runs nothing), and,
-in the per-app deploy job, its entry in the `environment:` map and its entry in the runtime SA map
-(for staging, see "The staging environment" below). Its service name needs no entry: the job builds
-it, `<service>-<name>` for every environment that is not the public face. The
-environment an image belongs to is **baked at build time** (immutable, like a serial number), so
+in the per-app deploy job, its entry in the `environment:` map and its entry in the runtime SA map.
+Its service name needs no entry: the job builds it, `<service>` for the public face and
+`<service>-<name>` for every other environment, so only one environment may be the public face. Its
+runtime SA must exist before that first push, and so must its GitHub environment if
+`<deployer-SA>` is bound per environment; "The staging environment" below is the worked example, and
+names the runbook for the rest of the hosting. The environment an image belongs to is **baked at
+build time** (immutable, like a serial number), so
 `/api/version` reports the environment the image was built for and the frontend and server never
 disagree.
 
@@ -151,8 +154,8 @@ is the one hand-assembly step, so don't change these six load-bearing lines (the
    `Resolve environment from manifest` step reads `environments.json` by `github.ref_name` to get
    the environment **name** and its `isPublicFace` facet (the build resolves every facet from the
    manifest by that name; `isPublicFace` is read here only to choose the service). The
-   **service name** and the **runtime SA** are the two per-app coordinates the manifest does not
-   carry, and the same step sets both: it builds the service name (`<service>` for the public face,
+   **service name** and the **runtime SA** differ per environment and the manifest carries neither,
+   so the same step sets both: it builds the service name (`<service>` for the public face,
    `<service>-<name>` for every other environment) and takes the runtime SA from a map (item 5).
 5. **`_RUN_SA`** — the Cloud Run **runtime** service account, mapped per environment in the step
    that sets the service name. `cloudbuild.yaml` has no default for it and fails the build when it

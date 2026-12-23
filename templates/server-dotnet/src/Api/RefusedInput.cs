@@ -33,13 +33,62 @@ public static partial class RefusedInput
             try
             {
                 await next(context);
+                if (await DescribeUnreadableBody(context) is { } why)
+                {
+                    await context.Response.WriteAsJsonAsync(new { error = why });
+                }
             }
             catch (BadHttpRequestException refusal) when (!context.Response.HasStarted)
             {
                 context.Response.StatusCode = refusal.StatusCode;
                 await context.Response.WriteAsJsonAsync(new { error = Describe(refusal, context) });
             }
+            catch (InvalidOperationException refusal)
+                when (!context.Response.HasStarted && UnknownCharset().IsMatch(refusal.Message))
+            {
+                context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+                await context.Response.WriteAsJsonAsync(new { error = "body: Content-Type should name a known charset" });
+            }
         });
+    }
+
+    /// <summary>
+    /// Why the body an endpoint takes could not be read, or null when it could. The framework answers
+    /// one over the size limit, and a multipart form cut short, with a status alone and raises nothing,
+    /// but reading the body again fails the same way.
+    /// </summary>
+    private static async Task<string?> DescribeUnreadableBody(HttpContext context)
+    {
+        var isBareRefusal = !context.Response.HasStarted
+            && context.Response.StatusCode is StatusCodes.Status400BadRequest or StatusCodes.Status413PayloadTooLarge;
+        if (!isBareRefusal || context.GetEndpoint()?.Metadata.GetMetadata<IAcceptsMetadata>() is null)
+        {
+            return null;
+        }
+
+        var isForm = context.Request.HasFormContentType;
+        try
+        {
+            if (isForm)
+            {
+                await context.Request.ReadFormAsync();
+            }
+            else
+            {
+                await context.Request.Body.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false);
+            }
+
+            return null;
+        }
+        catch (BadHttpRequestException refusal)
+        {
+            return $"body: {refusal.Message}";
+        }
+        catch (IOException)
+        {
+            // Without a form, it is the connection that failed, and nobody is left to answer.
+            return isForm ? "body: Invalid multipart form: it ends without its closing boundary" : null;
+        }
     }
 
     private static string Describe(BadHttpRequestException refusal, HttpContext context)
@@ -74,7 +123,7 @@ public static partial class RefusedInput
                 : $"body: {refusal.Message}";
         }
 
-        return UnreadableForm().IsMatch(refusal.Message) ? $"body: {refusal.Message}" : refusal.Message;
+        return UnreadableBody().IsMatch(refusal.Message) ? $"body: {refusal.Message}" : refusal.Message;
     }
 
     private static string DescribeType(Type type)
@@ -239,6 +288,9 @@ public static partial class RefusedInput
         return properties.Concat(arguments);
     }
 
+    [GeneratedRegex("^Unable to read the request as JSON because the request content type charset '.*' is not a known encoding\\.$", RegexOptions.Singleline)]
+    private static partial Regex UnknownCharset();
+
     [GeneratedRegex("""^(?:Implicit body inferred for parameter "|Required parameter "[^"]+" was not provided from body\.$)""")]
     private static partial Regex MissingBody();
 
@@ -249,8 +301,8 @@ public static partial class RefusedInput
     [GeneratedRegex("^The value '.*' is not valid for '(?<name>[^']*)'\\.$", RegexOptions.Singleline)]
     private static partial Regex RefusedFormField();
 
-    [GeneratedRegex("""^(?:Failed to read|Invalid anti-forgery token found when reading) parameter "[^"]+" from the request body as form\.$""")]
-    private static partial Regex UnreadableForm();
+    [GeneratedRegex("""^(?:Failed to read|Invalid anti-forgery token found when reading) parameter "[^"]+" from the request body as form\.$|^Request body too large\.""")]
+    private static partial Regex UnreadableBody();
 
     // The type can hold spaces; the name is the last word in the quotes. The refused value follows, so
     // the text is matched from its start only as far as it is the framework's.

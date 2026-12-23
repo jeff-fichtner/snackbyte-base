@@ -59,9 +59,12 @@ An endpoint is a handler in its own file under `src/Api`, mapped in `Program.cs`
    - A field a JSON body must hold is a `required` property; one left out is otherwise its type's
      default. A `null` sent for a `required` string or class still reaches the method, and `required`
      does nothing on a class filled from a form: check those in the method.
-   - `RefusedInput.cs` writes these answers. A body the server cannot read (over its size limit, a 413,
-     or a broken multipart form, a 400) is answered with no body, and one sent as another media type
-     than the endpoint takes is the 404 of an unmapped path.
+   - `RefusedInput.cs` writes these answers. A body the server cannot read is refused in the same
+     shape: a multipart form cut short is a 400, one over the server's size limit a 413
+     (`{ "error": "body: Request body too large. ..." }`), and one in an unknown charset a 415.
+   - A body sent as another media type than the endpoint takes, or with no `Content-Type`, is a 415
+     that names the ones it takes: `{ "error": "body: Content-Type should be application/json" }`
+     (`RefusedMediaType.cs`, asked by the `/api/{**path}` fallback).
 4. Test it in `tests/Api.Tests` the way `EndpointTests.cs` does: start the app with `ApiFactory`,
    call it with the client it gives, and check the status and the JSON.
 

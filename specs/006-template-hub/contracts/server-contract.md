@@ -12,6 +12,8 @@ server-node, server-dotnet and server-python all meet it; their tests assert it.
 | `GET /` and any path that is not a file or a route | the web build's `index.html` (single-page fallback) |
 | an unknown `/api/...` path (with an API) | `404`, JSON `{ "error": "Not found" }` |
 | a query, path or body value the endpoint's declared types refuse (server-dotnet) | `400`, JSON `{ "error": "<where.field: why>" }` |
+| a body over the server's size limit (server-dotnet) | `413`, JSON `{ "error": "body: <why>" }` |
+| a body whose media type the `/api` endpoint does not take, or whose charset is unknown (server-dotnet) | `415`, JSON `{ "error": "body: <why>" }` |
 | a file in the web build | that file |
 | every response, when the baked environment has `noindex: true` | header `X-Robots-Tag: noindex` |
 
@@ -35,12 +37,17 @@ first few, when there are many), joined with `; `. A field of a class filled fro
 its own name alone, without the classes that hold it. The refused value itself is left out, though a
 reason can quote part of it. The status is the framework's own, in every host environment.
 
+The C# server refuses a body as a whole in the same shape. A multipart form cut short is a `400`
+(`body: Invalid multipart form: ...`). One over the size limit is a `413` that names the limit
+(`body: Request body too large. ...`). One of a media type the endpoint does not take, or of none, is
+a `415` that names those it takes (`body: Content-Type should be application/json`), and one in an
+unknown charset is a `415` too (`body: Content-Type should name a known charset`). A path and method
+no endpoint takes stay the `404` of an unknown path, whatever the body's media type.
+
 Some refusals on the C# server are not in this shape. A value a route constraint refuses
-(`{number:int}`) and a body of another media type match no endpoint, so they are the `404` of an
-unknown path. A body the server cannot read, one over its size limit (`413`) or a broken multipart
-form (`400`), is answered with an empty body, and one that names an unknown charset is a `500`. What
-an endpoint's own code refuses with a `BadHttpRequestException`, or a type's own `BindAsync` leaves
-out, is `{ "error" }` with that text as it is.
+(`{number:int}`) matches no endpoint, so it is the `404` of an unknown path. What an endpoint's own
+code refuses with a `BadHttpRequestException`, or a type's own `BindAsync` leaves out, is
+`{ "error" }` with that text as it is.
 
 With no API (server-node `--api=no`), `/api/...` is not special: it falls through to `index.html`.
 

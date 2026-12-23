@@ -16,7 +16,8 @@ cannot tell which server it has:
   path that is not a file or a route. An unknown path under `/api` answers 404
   (`{ "error": "Not found" }`), not the page.
 - Input an endpoint's parameters refuse (query, path or body) answers 400 with
-  `{ "error": "<where.field: why>" }`.
+  `{ "error": "<where.field: why>" }`. A body the server cannot take as a whole answers in the same
+  shape: 413 over the size limit, 415 for its media type or charset.
 - The environment is baked at build: `APP_ENV_NAME` names an entry in `environments.json` (this
   folder's, or the app root's one folder up); a name the manifest does not list fails the build.
 

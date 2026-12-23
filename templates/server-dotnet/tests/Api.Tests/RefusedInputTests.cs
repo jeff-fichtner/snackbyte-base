@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -104,6 +105,88 @@ public sealed class RefusedInputTests
         await AssertRefused(request, "body.name: Input should be a valid String");
     }
 
+    [Theory]
+    [InlineData("/api/devices", "text/plain", "body: Content-Type should be application/json")]
+    [InlineData("/api/devices", null, "body: Content-Type should be application/json")]
+    [InlineData("/api/rooms/1", "text/plain", "body: Content-Type should be application/json")]
+    [InlineData("/api/upload", "application/json", "body: Content-Type should be multipart/form-data")]
+    [InlineData("/api/form", "text/plain", "body: Content-Type should be one of multipart/form-data, application/x-www-form-urlencoded")]
+    [InlineData("/api/either", "text/plain", "body: Content-Type should be one of application/json, multipart/form-data")]
+    public async Task ABodyOfAnotherMediaType_NamesTheOnesTaken(string path, string? mediaType, string error)
+    {
+        await AssertRefused(PostAs(mediaType, "{}", path), error, status: HttpStatusCode.UnsupportedMediaType);
+        await AssertRefused(PostAs(mediaType, "{}", path), error, "Development", HttpStatusCode.UnsupportedMediaType);
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/not-a-route")]
+    [InlineData("PUT", "/api/devices")]
+    [InlineData("POST", "/api/rooms/first")]
+    public async Task ABodyNoEndpointTakes_IsNotFoundWhateverItsMediaType(string method, string path)
+    {
+        var request = PostAs("text/plain", "{}", path);
+        request.Method = new HttpMethod(method);
+
+        await AssertRefused(request, "Not found", status: HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("nope")]
+    [InlineData("utf-7")]
+    public async Task ABodyInAnUnknownCharset_IsRefusedAsABody(string charset)
+    {
+        var mediaType = $"application/json; charset={charset}";
+        var error = "body: Content-Type should name a known charset";
+
+        await AssertRefused(PostAs(mediaType, "{}"), error, status: HttpStatusCode.UnsupportedMediaType);
+        await AssertRefused(PostAs(mediaType, "{}"), error, "Development", HttpStatusCode.UnsupportedMediaType);
+    }
+
+    [Theory]
+    [InlineData("application/json", "/api/small", false)]
+    [InlineData("application/json", "/api/small", true)]
+    [InlineData("application/x-www-form-urlencoded", "/api/small/form", false)]
+    [InlineData("application/x-www-form-urlencoded", "/api/small/form", true)]
+    [InlineData("application/octet-stream", "/api/small/stream", false)]
+    public async Task ABodyOverTheSizeLimit_IsToldTheLimit(string mediaType, string path, bool chunked)
+    {
+        var request = PostAs(mediaType, new string('1', 11), path);
+        request.Headers.TransferEncodingChunked = chunked;
+
+        await AssertRefused(
+            request,
+            "body: Request body too large. The max request body size is 10 bytes.",
+            status: HttpStatusCode.RequestEntityTooLarge,
+            onKestrel: true);
+    }
+
+    [Theory]
+    [InlineData("junk")]
+    [InlineData("--zzz\r\nContent-Disposition: form-data; name=\"floor\"\r\n\r\n1")]
+    public async Task AMultipartFormCutShort_IsRefusedAsABody(string form)
+    {
+        var mediaType = "multipart/form-data; boundary=zzz";
+        var error = "body: Invalid multipart form: it ends without its closing boundary";
+
+        await AssertRefused(PostAs(mediaType, form, "/api/upload"), error);
+        await AssertRefused(PostAs(mediaType, form, "/api/form"), error, "Development");
+    }
+
+    [Theory]
+    [InlineData("application/json", "{}", "/api/bare/400", HttpStatusCode.BadRequest)]
+    [InlineData("application/json", "{}", "/api/bare/413", HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData("application/x-www-form-urlencoded", "floor=1", "/api/bare/form", HttpStatusCode.BadRequest)]
+    public async Task AnEndpointsOwnBareStatus_IsLeftAsItIs(string mediaType, string body, string path, HttpStatusCode status)
+    {
+        using var factory = new ApiFactory(hostEnvironment: "Production", endpoints: MapEndpoints, onKestrel: true);
+        using var client = factory.CreateServerClient();
+
+        var response = await client.SendAsync(PostAs(mediaType, body, path));
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("", await response.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task AMissingFile_IsNamedInTheBody()
     {
@@ -202,14 +285,26 @@ public sealed class RefusedInputTests
         };
     }
 
+    private static HttpRequestMessage PostAs(string? mediaType, string body, string path = "/api/devices")
+    {
+        var content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
+        if (mediaType is not null)
+        {
+            content.Headers.ContentType = MediaTypeHeaderValue.Parse(mediaType);
+        }
+
+        return new HttpRequestMessage(HttpMethod.Post, path) { Content = content };
+    }
+
     private static async Task AssertRefused(
         HttpRequestMessage request,
         string error,
         string hostEnvironment = "Production",
-        HttpStatusCode status = HttpStatusCode.BadRequest)
+        HttpStatusCode status = HttpStatusCode.BadRequest,
+        bool onKestrel = false)
     {
-        using var factory = new ApiFactory(hostEnvironment: hostEnvironment, endpoints: MapEndpoints);
-        using var client = factory.CreateClient();
+        using var factory = new ApiFactory(hostEnvironment: hostEnvironment, endpoints: MapEndpoints, onKestrel: onKestrel);
+        using var client = factory.CreateServerClient();
 
         var response = await client.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
@@ -239,6 +334,17 @@ public sealed class RefusedInputTests
         app.MapPost("/api/form", ([FromForm] int floor) => floor).DisableAntiforgery();
         app.MapPost("/api/upload", (IFormFile plan) => plan.Length).DisableAntiforgery();
         app.MapPost("/api/form/room", ([FromForm] Room room) => room.Floor).DisableAntiforgery();
+        app.MapPost("/api/rooms/{number:int}", (int number, Owner owner) => owner.Floor + number);
+        app.MapPost("/api/either", (Owner owner) => owner.Floor);
+        app.MapPost("/api/either", (IFormFile plan) => plan.Length).DisableAntiforgery();
+        app.MapPost("/api/small", (Owner owner) => owner.Floor).WithMetadata(new RequestSizeLimitAttribute(10));
+        app.MapPost("/api/small/form", ([FromForm] int floor) => floor)
+            .DisableAntiforgery()
+            .WithMetadata(new RequestSizeLimitAttribute(10));
+        app.MapPost("/api/small/stream", async (Stream body) => await body.CopyToAsync(Stream.Null))
+            .WithMetadata(new RequestSizeLimitAttribute(10));
+        app.MapPost("/api/bare/{status:int}", (int status, [FromBody] JsonElement body) => Results.StatusCode(status));
+        app.MapPost("/api/bare/form", ([FromForm] int floor) => Results.BadRequest()).DisableAntiforgery();
         app.MapGet("/api/mixed/{id}", (int id, [AsParameters] Filter filter) => id);
         app.MapGet("/api/teapot/{cause}", string (string cause) => throw (cause switch
         {

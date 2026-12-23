@@ -21,6 +21,17 @@ def test_health_answers_ok_with_uptime_and_timestamp(no_web_root: Path) -> None:
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z", body["timestamp"])
 
 
+def test_health_answers_the_head_request_of_an_uptime_monitor(no_web_root: Path) -> None:
+    assert start(no_web_root).head("/api/health").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/api/health/", "/api/version/"])
+def test_a_trailing_slash_is_the_same_api_path(web_root: Path, path: str) -> None:
+    client = start(web_root)
+
+    assert client.get(path).json().keys() == client.get(path.rstrip("/")).json().keys()
+
+
 def test_version_reports_the_deploy_and_the_baked_environment(no_web_root: Path) -> None:
     response = start(no_web_root, STAGING).get("/api/version")
 

@@ -51,8 +51,8 @@ An endpoint is a function in its own module under `api/`, given a route in `api/
    body it returns, and a function that returns it.
 2. Give it a route in `create_app`, above `unknown_api_path`, which answers every API path no route
    above it does: `@app.get("/api/devices")`, with `@app.post` and the others for other methods. For
-   an answer other than 200, return `JSONResponse({"error": "..."}, status_code=404)`, the body an
-   unknown API path gets.
+   an error, `raise HTTPException(404, "No such device")`: the client gets that status and
+   `{ "error": "No such device" }`, the body an unknown API path gets.
 3. Test it in `tests/` the way `test_api.py` does: start the app with `start`, call it with the
    client it gives, and check the status and the JSON.
 

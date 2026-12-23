@@ -85,6 +85,19 @@ def test_an_unlisted_environment_stops_the_build_naming_the_known_ones(server: P
     )
 
 
+@pytest.mark.parametrize("facet", ["isPublicFace", "noindex"])
+@pytest.mark.parametrize("value", ["false", None])
+def test_a_facet_that_is_not_true_or_false_stops_the_build_naming_it(
+    server: Path, facet: str, value: str | None
+) -> None:
+    entry = {"name": "production", "isPublicFace": True, "noindex": False, facet: value}
+    manifest = server.parent / "environments.json"
+    manifest.write_text(json.dumps({"environments": [entry]}))
+
+    with pytest.raises(SystemExit, match=f"^{facet} of 'production' in .* must be true or false"):
+        build(server, "production")
+
+
 def test_the_projects_own_manifest_comes_before_the_folder_above(server: Path) -> None:
     assert find_manifest(server) == server.parent / "environments.json"
     (server / "environments.json").write_text(json.dumps(MANIFEST))

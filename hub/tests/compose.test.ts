@@ -338,13 +338,13 @@ describe.each([
     expect(((await res.json()) as { status: string }).status).toBe('ok');
   }, 150_000);
 
-  // `dotnet watch` keeps running after this signal, so a C# app is not covered here.
+  // `dotnet watch` outlives the Ctrl-C, so a C# app is not covered here.
   it.skipIf(api === 'dotnet')(
-    'stops every part when it is stopped',
+    'stops every part on Ctrl-C',
     async () => {
-      // Only the dev command gets the signal, not its process group, and each part must follow: a part
-      // left running holds its port, and the next `npm run dev` cannot start.
-      process.kill(dev.pid!, 'SIGTERM');
+      // A terminal sends Ctrl-C to the whole process group. A part that outlives it holds its port, and
+      // the next `npm run dev` cannot start.
+      process.kill(-dev.pid!, 'SIGINT');
       const answers = () =>
         fetch(`http://localhost:${apiPort}/api/health`).then(
           () => true,

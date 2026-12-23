@@ -7,10 +7,10 @@ import os
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.exceptions import HTTPException
+from starlette.exceptions import HTTPException as RoutingError
 from starlette.types import Scope
 
 from api.baked import ENVIRONMENT
@@ -33,7 +33,7 @@ class WebApp(StaticFiles):
     async def get_response(self, path: str, scope: Scope) -> Response:
         try:
             return await super().get_response(path, scope)
-        except HTTPException as error:
+        except RoutingError as error:
             if error.status_code != 404:
                 raise
             return await super().get_response("index.html", scope)
@@ -61,7 +61,24 @@ def create_app(
             response.headers["X-Robots-Tag"] = "noindex"
         return response
 
-    @app.get("/api/health")
+    # An API path with a trailing slash is the same path without it.
+    @app.middleware("http")
+    async def trailing_slash(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        path = request.scope["path"]
+        if path.startswith("/api/"):
+            request.scope["path"] = path.rstrip("/")
+        return await call_next(request)
+
+    # Every error is answered as {"error": "..."}: what an endpoint raises as an HTTPException, and
+    # what the framework itself raises (a RoutingError, which HTTPException extends).
+    @app.exception_handler(RoutingError)
+    async def answer_error(request: Request, error: RoutingError) -> JSONResponse:
+        return JSONResponse({"error": error.detail}, error.status_code, error.headers)
+
+    # HEAD too: uptime monitors ask with it.
+    @app.api_route("/api/health", methods=["GET", "HEAD"])
     async def health() -> Health:
         return read_health()
 
@@ -73,8 +90,8 @@ def create_app(
     # none of them answers is a 404, not the web page, so a client gets an error it can act on.
     @app.api_route("/api", methods=ANY_METHOD)
     @app.api_route("/api/{path:path}", methods=ANY_METHOD)
-    async def unknown_api_path() -> JSONResponse:
-        return JSONResponse({"error": "Not found"}, status_code=404)
+    async def unknown_api_path() -> None:
+        raise HTTPException(404, "Not found")
 
     # In development the web part's own dev server serves the page, and there is no build to serve.
     if web_root.is_dir():

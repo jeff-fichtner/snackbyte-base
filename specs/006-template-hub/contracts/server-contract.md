@@ -9,7 +9,8 @@ server-node, server-dotnet and server-python all meet it; their tests assert it.
 |---------|----------|
 | `GET /api/health` (with an API) | `200`, JSON `{ "status": "ok", "uptime": <seconds>, "timestamp": "<ISO 8601>" }` |
 | `GET /api/version` (with an API) | `200`, JSON `{ "number", "commit", "buildDate", "environment" }` |
-| `GET /` and any path that is not a file or a route | the web build's `index.html` (single-page fallback), including unknown `/api/...` paths |
+| `GET /` and any path that is not a file or a route | the web build's `index.html` (single-page fallback) |
+| an unknown `/api/...` path (with an API) | `404`, JSON `{ "error": "Not found" }` |
 | a file in the web build | that file |
 | every response, when the baked environment has `noindex: true` | header `X-Robots-Tag: noindex` |
 

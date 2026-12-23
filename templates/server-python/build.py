@@ -33,6 +33,10 @@ def resolve_environment(name: str | None, manifest: Path) -> Environment:
     entries = json.loads(manifest.read_text(encoding="utf-8"))["environments"]
     for entry in entries:
         if entry["name"] == name:
+            for facet in ("isPublicFace", "noindex"):
+                # The text "false" would count as true.
+                if not isinstance(entry.get(facet), bool):
+                    raise SystemExit(f"{facet} of '{name}' in {manifest} must be true or false.")
             return Environment(name, entry["isPublicFace"], entry["noindex"])
     known = ", ".join(entry["name"] for entry in entries)
     raise SystemExit(f"APP_ENV_NAME='{name}' is not an environment in {manifest} (have: {known}).")

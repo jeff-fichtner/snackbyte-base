@@ -1,6 +1,5 @@
-// The composed app's `npm run dev` leaves nothing running, however it ends: a part that stops, a
-// Ctrl-C, or the terminal closing. A process that outlives it holds its port, and the next
-// `npm run dev` cannot start.
+// The composed app's `npm run dev` leaves nothing running, however it ends. A process that outlives it
+// holds its port, and the next `npm run dev` cannot start.
 import { describe, it, expect, afterEach } from 'vitest';
 import { spawnSync, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -10,18 +9,21 @@ import { freshCopy, linkInstalls, remove, runInit, startGroup, waitFor } from '.
 interface Running {
   pid: number;
   parent: number;
+  group: number;
   command: string;
 }
 
 /** Every process on this machine. */
 function processes(): Running[] {
-  const { stdout } = spawnSync('ps', ['-axww', '-o', 'pid=,ppid=,command='], {
+  const { stdout } = spawnSync('ps', ['-axww', '-o', 'pid=,ppid=,pgid=,command='], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
   return stdout.split('\n').flatMap((line) => {
-    const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
-    return match ? [{ pid: Number(match[1]), parent: Number(match[2]), command: match[3] }] : [];
+    const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
+    if (!match) return [];
+    const [pid, parent, group] = match.slice(1, 4).map(Number);
+    return [{ pid, parent, group, command: match[4] }];
   });
 }
 
@@ -44,9 +46,10 @@ const ENDINGS = {
     const vite = tree.find(({ command }) => /node_modules\/\.bin\/vite /.test(command));
     process.kill(vite!.pid, 'SIGKILL');
   },
-  // A terminal sends both of these to the whole process group of the command it runs.
+  // A terminal sends these two to the whole process group of the command it runs.
   'Ctrl-C is pressed': (dev: ChildProcess) => process.kill(-dev.pid!, 'SIGINT'),
   'the terminal closes': (dev: ChildProcess) => process.kill(-dev.pid!, 'SIGHUP'),
+  'its process group is killed': (dev: ChildProcess) => process.kill(-dev.pid!, 'SIGKILL'),
 };
 
 describe.each([
@@ -58,8 +61,8 @@ describe.each([
 
   afterEach(() => {
     // Whatever a failed test left behind.
-    for (const { pid, command } of started) {
-      if (stillRunning([{ pid, parent: 0, command }]).length) process.kill(pid, 'SIGKILL');
+    for (const one of started) {
+      if (stillRunning([one]).length) process.kill(one.pid, 'SIGKILL');
     }
     started = [];
     remove(dir);
@@ -80,7 +83,6 @@ describe.each([
         { ...process.env, PORT: String(apiPort), API_URL: `http://localhost:${apiPort}` },
         log,
       );
-      started = [{ pid: dev.pid!, parent: process.pid, command: 'npm' }];
       try {
         await waitFor(`http://localhost:${vitePort}/api/health`, 120_000);
       } catch (error) {
@@ -88,6 +90,8 @@ describe.each([
         throw new Error(`${(error as Error).message}\n${readFileSync(log, 'utf8')}`);
       }
       started = treeOf(dev.pid!);
+      // In the terminal's process group, Ctrl-Z pauses every part and none takes what is typed next.
+      expect(started.filter(({ group }) => group !== dev.pid)).toEqual([]);
 
       end(dev, started);
       await expect.poll(() => stillRunning(started), { timeout: 10_000 }).toEqual([]);

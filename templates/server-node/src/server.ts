@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { PORT } from './config.js';
 import { BAKED } from './env.generated.js';
 // SPINUP:api-only:start
+import { answerError } from './routes/errors.js';
 import { registerRoutes } from './routes/index.js';
 // SPINUP:api-only:end
 
@@ -35,6 +36,9 @@ export function createApp(webRoot: string = productionWebRoot): Express {
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });
   });
+
+  // After every API route, so it answers what any of them raises.
+  app.use('/api', answerError);
   // SPINUP:api-only:end
 
   app.use(express.static(webRoot));

@@ -1,0 +1,124 @@
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import type { Server } from 'node:http';
+import express, { type Express } from 'express';
+import request from 'supertest';
+import { createApp } from '../../src/server.js';
+import { close, listenLocally } from '../support/listen.js';
+
+// Every error under /api is JSON, { error }, never Express's HTML page. The app's own routes are
+// joined by endpoints that fail in each way, so the requests run through the app as it is built.
+vi.mock('../../src/routes/index.js', async (importActual) => {
+  const actual = await importActual<typeof import('../../src/routes/index.js')>();
+  return {
+    registerRoutes(app: Express): void {
+      actual.registerRoutes(app);
+      app.post('/api/probe/body', express.json({ limit: 100 }), (req, res) => {
+        res.json({ received: req.body });
+      });
+      app.get('/api/probe/path/:id', (req, res) => {
+        res.json({ id: req.params.id });
+      });
+      app.get('/api/probe/throws', () => {
+        throw new Error('secret detail');
+      });
+      app.get('/api/probe/rejects', async () => {
+        await Promise.reject(new Error('secret detail'));
+      });
+      app.get('/api/probe/own-decode', () => {
+        decodeURIComponent('%zz');
+      });
+      app.get('/api/probe/status', () => {
+        throw Object.assign(new Error('secret detail'), { status: 409 });
+      });
+      app.get('/api/probe/odd-status', () => {
+        throw Object.assign(new Error('secret detail'), { status: 200, statusCode: 499 });
+      });
+      app.get('/api/probe/not-an-error', () => {
+        throw 'secret detail';
+      });
+      app.get('/api/probe/missing-file', (_req, res) => {
+        res.sendFile('/no/such/secret detail');
+      });
+      app.get('/api/probe/half-described', (_req, res) => {
+        res.type('html').set('Content-Encoding', 'gzip');
+        throw new Error('secret detail');
+      });
+      app.get('/api/probe/half-sent', (_req, res) => {
+        res.write('partial');
+        throw new Error('secret detail');
+      });
+    },
+  };
+});
+
+let server: Server;
+
+beforeAll(async () => {
+  server = await listenLocally(createApp('/no/web/build'));
+});
+afterAll(async () => {
+  await close(server);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function expectJsonError(res: request.Response, status: number, error: unknown): void {
+  expect(res.headers['content-type']).toBe('application/json; charset=utf-8');
+  expect(res.body).toEqual({ error });
+  expect(res.status).toBe(status);
+}
+
+describe('input the server refuses says where and why', () => {
+  const post = (body: string, type = 'application/json') =>
+    request(server).post('/api/probe/body').set('Content-Type', type).send(body);
+
+  it('answers 400 for a body that is not JSON', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expectJsonError(await post('nope'), 400, expect.stringMatching(/^body: \S.*JSON/));
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 for a path that cannot be decoded', async () => {
+    const res = await request(server).get('/api/probe/path/%zz');
+    expectJsonError(res, 400, "path: Failed to decode param '%zz'");
+  });
+
+  it('answers 413 for a body over the size limit', async () => {
+    const res = await post(JSON.stringify('x'.repeat(200)));
+    expectJsonError(res, 413, 'body: request entity too large');
+  });
+
+  it('answers 415 for a body in a charset it cannot read', async () => {
+    const res = await post('{}', 'application/json; charset=nope');
+    expectJsonError(res, 415, 'body: unsupported charset "NOPE"');
+  });
+
+  it('takes a JSON body and an encoded path', async () => {
+    expect((await post('{"a":1}')).body).toEqual({ received: { a: 1 } });
+    expect((await request(server).get('/api/probe/path/a%20b')).body).toEqual({ id: 'a b' });
+  });
+});
+
+describe('any other error under /api names its status alone, and is logged', () => {
+  it.each([
+    ['throws', 500, 'Internal Server Error'],
+    ['rejects', 500, 'Internal Server Error'],
+    ['own-decode', 500, 'Internal Server Error'],
+    ['not-an-error', 500, 'Internal Server Error'],
+    ['half-described', 500, 'Internal Server Error'],
+    ['odd-status', 500, 'Internal Server Error'],
+    ['status', 409, 'Conflict'],
+    ['missing-file', 404, 'Not Found'],
+  ])('%s: %i', async (probe, status, error) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(server).get(`/api/probe/${probe}`);
+    expectJsonError(res, status, error);
+    expect(res.headers['content-encoding']).toBeUndefined();
+    expect(log).toHaveBeenCalledOnce();
+  });
+
+  it('closes the connection when the answer had already begun', async () => {
+    await expect(request(server).get('/api/probe/half-sent')).rejects.toThrow();
+  });
+});

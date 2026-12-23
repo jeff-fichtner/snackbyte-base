@@ -9,13 +9,13 @@ built server, and the API under `/api`.
 Needs uv, which fetches Python 3.14 itself when the machine has none. From this folder:
 
 ```bash
-uv sync --locked                       # install, exactly as uv.lock pins it
-uv run --locked python -m api --reload # the server, restarting on change
-uv run --locked ruff format            # formatting (--check to verify only)
-uv run --locked ruff check             # lint
-uv run --locked mypy                   # types, in strict mode
+uv sync --locked                                  # install, exactly as uv.lock pins it
+uv run --locked watchfiles "python -m api" api    # the server, restarting on change
+uv run --locked ruff format                       # formatting (--check to verify only)
+uv run --locked ruff check                        # lint
+uv run --locked mypy                              # types, in strict mode
 uv run --locked pytest
-uv run --locked python build.py        # the built server, in out/
+uv run --locked python build.py                   # the built server, in out/
 ```
 
 From the app root, `npm run dev`, `npm run check:all`, `npm run build` and `npm start` run these for

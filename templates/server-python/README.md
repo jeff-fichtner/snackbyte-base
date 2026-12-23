@@ -46,6 +46,9 @@ uv run --locked pytest
   unchecked by being left untyped, and FastAPI's own code is checked with it in strict mode.
 - **ruff** for formatting and lint, **pytest** for tests, and **httpx2**, which the framework's test
   client is built on.
+- **watchfiles** to restart the server in development when its code changes. uvicorn's own `--reload`
+  can hang when two stop signals reach it together, as they do when `npm run dev` is stopped, and
+  leave the server holding its port.
 
 ## The Python release
 

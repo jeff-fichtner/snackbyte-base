@@ -337,6 +337,23 @@ describe.each([
     expect(res.headers.get('content-type')).toContain('application/json');
     expect(((await res.json()) as { status: string }).status).toBe('ok');
   }, 150_000);
+
+  // `dotnet watch` keeps running after this signal, so a C# app is not covered here.
+  it.skipIf(api === 'dotnet')(
+    'stops every part when it is stopped',
+    async () => {
+      // Only the dev command gets the signal, not its process group, and each part must follow: a part
+      // left running holds its port, and the next `npm run dev` cannot start.
+      process.kill(dev.pid!, 'SIGTERM');
+      const answers = () =>
+        fetch(`http://localhost:${apiPort}/api/health`).then(
+          () => true,
+          () => false,
+        );
+      await expect.poll(answers, { timeout: 15_000 }).toBe(false);
+    },
+    20_000,
+  );
 });
 
 describe('the repo before composing', () => {

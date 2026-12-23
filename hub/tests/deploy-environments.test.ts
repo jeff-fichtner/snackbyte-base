@@ -84,15 +84,23 @@ describe("DEPLOY.md's deploy job", () => {
   });
 
   it('gives every environment in the manifest its own service and runtime account', () => {
-    const targets = environments.map((e) => resolveTarget(e.branch, environments));
-    for (const [i, target] of targets.entries()) {
+    const resolved = environments.map((e) => {
+      const target = resolveTarget(e.branch, environments);
       expect(target.status, target.stderr).toBe(0);
-      expect(target.outputs.app_env_name).toBe(environments[i].name);
-      expect(target.outputs.run_sa).toMatch(/^<service>-\w+-runtime@<project>\.iam\./);
-    }
-    for (const key of ['service', 'run_sa']) {
-      expect(new Set(targets.map((t) => t.outputs[key])).size).toBe(environments.length);
-    }
+      return target.outputs;
+    });
+    expect(resolved).toEqual([
+      {
+        app_env_name: 'production',
+        service: '<service>',
+        run_sa: '<service>-prod-runtime@<project>.iam.gserviceaccount.com',
+      },
+      {
+        app_env_name: 'staging',
+        service: '<service>-staging',
+        run_sa: '<service>-stg-runtime@<project>.iam.gserviceaccount.com',
+      },
+    ]);
   });
 
   it.each([true, false])(
@@ -107,11 +115,14 @@ describe("DEPLOY.md's deploy job", () => {
   );
 
   it('stops on a branch that is not an environment', () => {
-    expect(resolveTarget('feature', environments).status).toBe(1);
+    const target = resolveTarget('feature', environments);
+    expect(target.status).toBe(1);
+    expect(target.stderr).toContain('Branch is not an environment');
   });
 
   // The job is pasted into the workflow CONSUMING.md (snackbyte-release-flow-action) gives, whose
-  // tagging job is `release`. A reference to any other job makes the workflow invalid.
+  // tagging job is `release`. Needing a job that is not there makes the workflow invalid, and reading
+  // the output of one gives an empty tag, which skips the deploy without an error.
   it("hangs off the recipe's `release` job and refers to no other", () => {
     const job = deployJob();
     expect(job).toMatch(/^ {2}needs: release$/m);

@@ -35,10 +35,11 @@ listens on `PORT`, so nothing here depends on the stack.
 No manual version bump, no commit pushed back to the branch, no long-lived secret. A `vX.Y.Z`
 tag means "passed checks and deployed to the public-face (production) environment";
 `vX.Y.Z-dev` means "…to staging." **Adding an environment is a one-row edit to
-`environments.json`** (then create/push its branch) — the derivation, the workflow, the chip,
-the noindex header, and the baked identity all pick it up; only the per-app deploy job needs
-the new environment wired: its entry in the job's `environment:` map, its service/host and its
-entry in the job's runtime SA map (for staging, see "The staging environment" below). The
+`environments.json`** (then create/push its branch) — the derivation, the chip, the noindex
+header, and the baked identity all pick it up. `release.yml` needs the new environment wired: its
+branch in the push trigger's `branches:` (a push to a branch not listed there runs nothing), and,
+in the per-app deploy job, its entry in the `environment:` map, its service/host and its entry in
+the runtime SA map (for staging, see "The staging environment" below). The
 environment an image belongs to is **baked at build time** (immutable, like a serial number), so
 `/api/version` reports the environment the image was built for and the frontend and server never
 disagree.
@@ -110,7 +111,7 @@ settings. For an app with parts the recipe is its "Consuming from an app with pa
 `server/`)": `ci.yml` checks pull requests, and `release.yml` holds the `release` job, which checks
 and tags a push. The rest of this document uses those names.
 
-The one job `CONSUMING.md` does **not** give you is `deploy` — it is per-app, because it names
+The one job `CONSUMING.md` gives only as a placeholder is `deploy` — it is per-app, because it names
 your GCP project, service account, and Workload Identity provider, and resolves the target from
 `environments.json`. That job is this document's job, and the snippet is below.
 
@@ -160,7 +161,7 @@ is the one hand-assembly step, so don't change these six load-bearing lines (the
    name is mapped — do not build it from `ENV_NAME`:** a service account id is limited to
    **30 characters**, so `<service>-production-runtime` overflows for any app name past 11
    characters (`rehearsal-board-production-runtime` is 34). The fleet convention is the short
-   token — `<service>-prod-runtime` / `<service>-stg-runtime` — which fits up to a 19-character
+   token — `<service>-prod-runtime` / `<service>-stg-runtime` — which fits up to a 17-character
    app name. Check the length before creating the account: `gcloud` rejects an over-long id, but
    only at create time, long after this file was wired.
 6. **`environment:`** — the GitHub environment the job runs in, mapped from the branch to the name

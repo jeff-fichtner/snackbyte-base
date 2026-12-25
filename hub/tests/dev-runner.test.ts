@@ -50,6 +50,15 @@ function stillRunning(started: Running[]): string[] {
   return started.filter(({ pid, command }) => now.get(pid) === command).map((p) => p.command);
 }
 
+/** Kills a process, or a whole group given as a negative id, unless it has gone. */
+function killLeft(pid: number): void {
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    /* nothing was left */
+  }
+}
+
 const ENDINGS = {
   'the web part stops': (_dev: ChildProcess, tree: Running[]) => {
     const vite = tree.find(({ command }) => /node_modules\/\.bin\/vite /.test(command));
@@ -78,13 +87,16 @@ describe.each([
 ])('npm run dev (--api=$api)', ({ api, template, vitePort, apiPort }) => {
   let dir: string | undefined;
   let started: Running[] = [];
+  let group: number | undefined;
 
   afterEach(() => {
-    // Whatever a failed test left behind.
+    // Whatever a failed test left behind: its process group, then anything recorded outside it.
+    if (group !== undefined) killLeft(-group);
     for (const one of started) {
-      if (stillRunning([one]).length) process.kill(one.pid, 'SIGKILL');
+      if (stillRunning([one]).length) killLeft(one.pid);
     }
     started = [];
+    group = undefined;
     remove(dir);
   });
 
@@ -103,6 +115,7 @@ describe.each([
         { ...process.env, PORT: String(apiPort), API_URL: `http://localhost:${apiPort}` },
         log,
       );
+      group = dev.pid;
       try {
         await waitFor(`http://localhost:${vitePort}/api/health`, 120_000);
       } catch (error) {
@@ -134,6 +147,7 @@ describe.each([
         PORT: String(apiPort),
         API_URL: `http://localhost:${apiPort}`,
       });
+      group = shell.pid;
       const other = () =>
         processes().find((one) => one.group === shell.pid && one.command === 'sleep 97');
       await waitFor(`http://localhost:${vitePort}/api/health`, 60_000);
@@ -192,11 +206,7 @@ describe('npm run dev, when a part does not stop by itself', () => {
   }
 
   afterEach(() => {
-    try {
-      process.kill(-dev!.pid!, 'SIGKILL');
-    } catch {
-      /* nothing was left */
-    }
+    if (dev?.pid !== undefined) killLeft(-dev.pid);
     dev = undefined;
     remove(dir);
   });

@@ -90,31 +90,56 @@ const children = parts.map((script) => {
   return child;
 });
 
+/** What the last look-up by `started` found. */
+let found = new Set();
+
 /**
  * Everything the parts started that still runs, in this process group. npm passes a signal on only to
  * its shell, and a shell to nothing, so each process is found and signalled itself. The mark finds one
- * whose parent has gone; being below this runner finds one whose environment macOS does not show.
+ * whose parent has gone; being below this runner finds one whose environment macOS does not show, and
+ * having been found before keeps it found once its parent has gone too.
  */
 function started() {
   const group = processes().filter((one) => one.group === ownGroup && one.pid !== process.pid);
-  const ours = new Set(group.filter(({ marked }) => marked).map(({ pid }) => pid));
+  const ours = new Set(
+    group.filter(({ pid, marked }) => marked || found.has(pid)).map(({ pid }) => pid),
+  );
   for (let size = -1; size !== ours.size; ) {
     size = ours.size;
     for (const { pid, parent } of group) {
       if (parent === process.pid || ours.has(parent)) ours.add(pid);
     }
   }
+  found = ours;
   return [...ours];
 }
 
-/** Sends `signal` to everything the parts started. */
-function signalAll(signal) {
-  for (const pid of started()) {
+/** Sends `signal` to each of `pids`. */
+function signalAll(signal, pids) {
+  for (const pid of pids) {
     try {
       process.kill(pid, signal);
     } catch {
       /* gone since it was listed */
     }
+  }
+}
+
+/**
+ * Kills everything the parts started. A process can start another while the list is read, so all are
+ * paused first, until a look-up finds none that still runs free: a paused process starts nothing.
+ */
+function killAll() {
+  const paused = new Set();
+  try {
+    for (;;) {
+      const running = started().filter((pid) => !paused.has(pid));
+      if (running.length === 0) return;
+      signalAll('SIGSTOP', running);
+      for (const pid of running) paused.add(pid);
+    }
+  } finally {
+    signalAll('SIGKILL', paused); // also when the look-up fails: nothing is left paused
   }
 }
 
@@ -133,13 +158,20 @@ async function stopAll(code, afterCtrlC = false) {
     for (const child of children) child.kill();
     process.exit(code);
   }
-  // The terminal sent the Ctrl-C to the parts too, and a second signal can upset a clean stop.
-  if (afterCtrlC) await allGone(CTRL_C_MS);
-  signalAll('SIGTERM');
-  await allGone(GRACE_MS);
-  // `dotnet watch` outlives SIGTERM, and SIGINT outside a terminal: it stops the server and waits for
-  // the next code change.
-  signalAll('SIGKILL');
+  try {
+    // The terminal sent the Ctrl-C to the parts too, and a second signal can upset a clean stop.
+    if (afterCtrlC) await allGone(CTRL_C_MS);
+    signalAll('SIGTERM', started());
+    await allGone(GRACE_MS);
+    // `dotnet watch` outlives SIGTERM, and SIGINT outside a terminal: it stops the server and waits
+    // for the next code change.
+    killAll();
+  } catch (error) {
+    // Without the list of processes, only the parts themselves can be told to stop.
+    console.error(error.message);
+    for (const child of children) child.kill();
+    process.exit(1);
+  }
   process.exit(code);
 }
 

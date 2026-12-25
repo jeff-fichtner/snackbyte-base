@@ -2,9 +2,18 @@
 // holds its port, and the next `npm run dev` cannot start.
 import { describe, it, expect, afterEach } from 'vitest';
 import { spawnSync, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { freshCopy, linkInstalls, remove, runInit, startGroup, waitFor } from './helpers';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { freshCopy, linkInstalls, remove, repoRoot, runInit, startGroup, waitFor } from './helpers';
 
 interface Running {
   pid: number;
@@ -137,5 +146,105 @@ describe.each([
       expect(other()).toBeDefined();
     },
     90_000,
+  );
+});
+
+// Parts no server template has, so an app here is only the runner and two parts: one that ends when
+// told to, which makes the runner stop the other.
+describe('npm run dev, when a part does not stop by itself', () => {
+  let dir: string;
+  let dev: ChildProcess | undefined;
+
+  /** The processes of the run: all it starts share the process group of `npm run dev`. */
+  const running = () =>
+    processes()
+      .filter(({ group }) => group === dev!.pid)
+      .map(({ command }) => command);
+
+  /** Starts an app whose other part runs `command`, resolving once that part has written `up`. */
+  async function start(command: string, files: Record<string, string>, env = process.env) {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'hub-dev-part-')));
+    cpSync(join(repoRoot, 'hub/files/scripts'), join(dir, 'scripts'), { recursive: true });
+    const wait = "const { existsSync } = require('node:fs');\n";
+    const scripts = {
+      dev: 'node scripts/dev.mjs',
+      'dev:first': 'node first.cjs',
+      'dev:other': command,
+    };
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'demo', scripts }));
+    writeFileSync(
+      join(dir, 'first.cjs'),
+      `${wait}setInterval(() => existsSync('end') && process.exit(0), 20);\n`,
+    );
+    mkdirSync(join(dir, 'other'));
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(join(dir, 'other', name), text, { mode: 0o755 });
+    }
+    dev = startGroup(dir, 'npm', ['run', 'dev'], { ...env, APP_DIR: dir }, join(dir, 'dev.log'));
+    await expect.poll(() => existsSync(join(dir, 'up')), { timeout: 20_000 }).toBe(true);
+  }
+
+  /** Ends the first part and resolves with the exit code of `npm run dev`. */
+  async function endFirst(): Promise<number | null> {
+    const exited = new Promise<number | null>((done) => dev!.once('exit', done));
+    writeFileSync(join(dir, 'end'), '');
+    return exited;
+  }
+
+  afterEach(() => {
+    try {
+      process.kill(-dev!.pid!, 'SIGKILL');
+    } catch {
+      /* nothing was left */
+    }
+    dev = undefined;
+    remove(dir);
+  });
+
+  it('kills what a part starts while it is being stopped', async () => {
+    await start('node other/busy.cjs', {
+      'busy.cjs': [
+        "const { spawn } = require('node:child_process');",
+        "process.on('SIGTERM', () => setInterval(() => spawn('sleep', ['20']), 25));",
+        'setInterval(() => {}, 1000);',
+        "require('node:fs').writeFileSync('up', '');",
+      ].join('\n'),
+    });
+    expect(await endFirst()).toBe(0);
+    await expect.poll(running, { timeout: 2_000 }).toEqual([]);
+  }, 60_000);
+
+  // macOS shows no environment for its own `sh`, and the shell npm runs the part in stops first.
+  it('kills a part whose parent has gone and whose environment is not shown', async () => {
+    await start('cd other && sh worker.sh', {
+      'worker.sh': "trap '' TERM\ntouch ../up\nwhile :; do sleep 1; done\n",
+    });
+    expect(await endFirst()).toBe(0);
+    await expect.poll(running, { timeout: 2_000 }).toEqual([]);
+  }, 60_000);
+
+  // Linux reads /proc and runs no `ps`.
+  it.runIf(process.platform === 'darwin')(
+    'stops the parts and fails when the processes can no longer be listed',
+    async () => {
+      const bin = realpathSync(mkdtempSync(join(tmpdir(), 'hub-dev-ps-')));
+      const ps = '#!/bin/sh\n[ -e "$APP_DIR/end" ] && exit 1\nexec /bin/ps "$@"\n';
+      writeFileSync(join(bin, 'ps'), ps, { mode: 0o755 });
+      try {
+        await start(
+          'node other/idle.cjs',
+          {
+            'idle.cjs': "setInterval(() => {}, 1000);\nrequire('node:fs').writeFileSync('up', '');",
+          },
+          { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` },
+        );
+        expect(await endFirst()).toBe(1);
+        expect(readFileSync(join(dir, 'dev.log'), 'utf8')).toContain('npm run dev needs `ps`');
+        await expect.poll(running, { timeout: 5_000 }).toEqual([]);
+      } finally {
+        remove(bin);
+      }
+    },
+    60_000,
   );
 });

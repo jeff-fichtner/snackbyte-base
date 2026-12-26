@@ -37,8 +37,9 @@ export function createApp(webRoot: string = productionWebRoot): Express {
     res.status(404).json({ error: 'Not found' });
   });
 
-  // After every API route, so it answers what any of them raises.
-  app.use('/api', answerError);
+  // After every API route, so it answers what any of them raises. Twice, because an endpoint can raise
+  // a second error while the first waits for the request to be read.
+  app.use('/api', answerError, answerError);
   // SPINUP:api-only:end
 
   app.use(express.static(webRoot));

@@ -179,7 +179,7 @@ In `server/`:
 2. Take `src/routes/errors.ts` and `tests/app/api-errors.test.ts` from `server-node` in the template
    at the version in `.template.json`. In `src/server.ts`, inside `createApp()` and before the static
    middleware, add what that version's `server.ts` has there: the call to `registerRoutes`, the 404
-   for an unknown `/api` path, and `app.use('/api', answerError)`, in that order, with their imports.
+   for an unknown `/api` path, and `app.use('/api', answerError, answerError)`, in that order, with their imports.
 3. Add a dev script to the root `package.json`: `"dev:server": "npm --prefix server run dev"`.
 4. In `web/vite.config.ts`, add the dev proxy to the object passed to `defineConfig`:
    `server: { proxy: { '/api': process.env.API_URL } }`, and add `API_URL=http://localhost:8080`

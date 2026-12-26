@@ -1,4 +1,4 @@
-import { STATUS_CODES } from 'node:http';
+import { STATUS_CODES, validateHeaderValue } from 'node:http';
 import { finished } from 'node:stream';
 import type { ErrorRequestHandler } from 'express';
 
@@ -12,6 +12,7 @@ const bodyRefusals = new Set<unknown>([
   'entity.too.large',
   'parameters.too.many',
   'querystring.parse.rangeError',
+  'request.aborted',
   'request.size.invalid',
 ]);
 
@@ -23,10 +24,31 @@ function errorStatus(value: unknown): number | undefined {
 }
 
 /**
- * The status and headers to answer with, chosen as Express does. An error that carries a status is
- * one meant as an answer, and its headers (`Retry-After`, `Content-Range`) go with it. For any other
- * it is the status the endpoint had set, or 500, and a `headers` property is not taken for the
- * answer's: it can be an upstream service's reply, or not HTTP headers at all.
+ * The headers an error can send with its answer. The error of an upstream service's client carries
+ * that service's whole reply: its cookies, its encoding, its sign-in challenge. An endpoint that needs
+ * another header sets it on the answer (`res.set`) before it fails, and it is kept.
+ */
+const errorHeaders = new Set(['content-range', 'retry-after']);
+
+/** The headers of an error to send. One that Node refuses is left out: setting it would throw. */
+function headersToSend(headers: unknown): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const [name, value] of Object.entries(Object(headers) as Record<string, unknown>)) {
+    if (!errorHeaders.has(name.toLowerCase())) continue;
+    if (typeof value !== 'string' && typeof value !== 'number') continue;
+    try {
+      validateHeaderValue(name, String(value));
+      kept[name] = String(value);
+    } catch {
+      // Not a value HTTP can carry.
+    }
+  }
+  return kept;
+}
+
+/**
+ * The status and headers to answer with. An error that carries a status is one meant as an answer.
+ * For any other it is the status the endpoint had set, or 500.
  */
 function answerFor(
   error: unknown,
@@ -35,10 +57,23 @@ function answerFor(
   const { status, statusCode, headers } = Object(error) as Record<string, unknown>;
   const own = errorStatus(status) ?? errorStatus(statusCode);
   if (own === undefined) return { status: errorStatus(set) ?? 500, headers: {} };
-  return {
-    status: own,
-    headers: typeof headers === 'object' ? { ...(headers as Record<string, string>) } : {},
-  };
+  return { status: own, headers: headersToSend(headers) };
+}
+
+/**
+ * What to log of an error: its stack trace, then its cause's, which is where `fetch` says why it
+ * failed. Its other properties can hold credentials or the request's body.
+ */
+function trace(error: unknown, depth = 0): string {
+  if (!(error instanceof Error)) {
+    if (typeof error !== 'object' || error === null) return String(error);
+    const { message } = error as { message?: unknown };
+    return `Not an Error: ${typeof message === 'string' ? message : 'an object with no message'}`;
+  }
+  const own = error.stack || `${error.name}: ${error.message}`;
+  return error.cause instanceof Error && depth < 5
+    ? `${own}\nCaused by: ${trace(error.cause, depth + 1)}`
+    : own;
 }
 
 /** The `code` of an error from zlib: gzip and deflate, brotli, zstd. */
@@ -53,11 +88,26 @@ function describeRefusal(error: unknown): string | undefined {
   // Express gives what it refuses a status. An error without one is a bug in an endpoint's own code.
   if (!(error instanceof Error) || !('status' in error)) return undefined;
   if ('type' in error && bodyRefusals.has(error.type)) return `body: ${error.message}`;
-  // A compressed body that does not decompress.
-  if ('code' in error && zlibCode.test(String(error.code))) return `body: ${error.message}`;
+  // A compressed body that does not decompress. An endpoint's own failure to unpack something can
+  // have the same code, but Express gives a body it refuses a 400.
+  if (error.status === 400 && 'code' in error && zlibCode.test(String(error.code))) {
+    return `body: ${error.message}`;
+  }
   if (error instanceof URIError) return `path: ${error.message}`;
   return undefined;
 }
+
+/** What an endpoint says about the body it is about to send, and an error's answer does not have. */
+const aboutTheBody = [
+  'Content-Disposition',
+  'Content-Encoding',
+  'Content-Language',
+  'Content-Range',
+  'ETag',
+  'Expires',
+  'Last-Modified',
+  'Transfer-Encoding',
+];
 
 /**
  * Answers an error raised under `/api` with the `{ error }` body an unknown API path gets, where
@@ -76,8 +126,7 @@ export const answerError: ErrorRequestHandler = (error: unknown, req, res, next)
   const { status, headers } = answerFor(error, res.statusCode);
   const refusal = describeRefusal(error);
   if (refusal === undefined) {
-    // The stack alone: an error's other properties can hold credentials or the request's body.
-    console.error(error instanceof Error ? error.stack : String(error));
+    console.error(trace(error));
   }
 
   // Answer once the request has all been read, as Express does. A client still sending its body can
@@ -87,9 +136,10 @@ export const answerError: ErrorRequestHandler = (error: unknown, req, res, next)
     if (res.headersSent) return;
 
     // What the endpoint said about the body it did not get to send.
-    for (const header of ['Content-Encoding', 'Content-Language', 'Content-Range']) {
-      res.removeHeader(header);
-    }
+    for (const header of aboutTheBody) res.removeHeader(header);
+    // How long to keep that body is not how long to keep an error.
+    if (res.hasHeader('Cache-Control')) res.set('Cache-Control', 'no-store');
+    res.statusMessage = STATUS_CODES[status] ?? '';
     res
       .status(status)
       .set(headers)
@@ -97,5 +147,10 @@ export const answerError: ErrorRequestHandler = (error: unknown, req, res, next)
       .json({ error: refusal ?? STATUS_CODES[status] ?? String(status) });
   });
   req.unpipe();
+  // `fetch`, given the request as its body, leaves listeners behind that keep it from being read. Only
+  // when there are any: taking none away can pause a request that is being read already.
+  for (const event of ['readable', 'data']) {
+    if (req.listenerCount(event) > 0) req.removeAllListeners(event);
+  }
   req.resume();
 };

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
 import { Agent, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo, type Socket } from 'node:net';
 import express, { type Express } from 'express';
 import request from 'supertest';
 import { createApp } from '../../src/server.js';
@@ -34,7 +34,10 @@ vi.mock('../../src/routes/index.js', async (importActual) => {
         throw Object.assign(new Error('secret detail'), { status: 409 });
       });
       app.get('/api/probe/odd-status', () => {
-        throw Object.assign(new Error('secret detail'), { status: 200, statusCode: 499 });
+        throw Object.assign(new Error('secret detail'), {
+          status: 200,
+          statusCode: 499,
+        });
       });
       app.get('/api/probe/set-status', (_req, res) => {
         res.status(503);
@@ -42,7 +45,10 @@ vi.mock('../../src/routes/index.js', async (importActual) => {
       });
       app.get('/api/probe/headers', () => {
         const headers = { 'Retry-After': '30' };
-        throw Object.assign(new Error('secret detail'), { status: 429, headers });
+        throw Object.assign(new Error('secret detail'), {
+          status: 429,
+          headers,
+        });
       });
       app.get('/api/probe/other-headers', () => {
         const headers = { 'Set-Cookie': 'secret', 'Full name': 'not a header' };
@@ -50,10 +56,15 @@ vi.mock('../../src/routes/index.js', async (importActual) => {
       });
       app.get('/api/probe/database', () => {
         const fromDriver = { errno: 1062, code: 'ER_DUP_ENTRY' };
-        throw Object.assign(new Error('secret detail'), { ...fromDriver, status: 400 });
+        throw Object.assign(new Error('secret detail'), {
+          ...fromDriver,
+          status: 400,
+        });
       });
       app.get('/api/probe/credentials', () => {
-        throw Object.assign(new Error('upstream'), { config: { authorization: 'Bearer secret' } });
+        throw Object.assign(new Error('upstream'), {
+          config: { authorization: 'Bearer secret' },
+        });
       });
       app.get('/api/probe/answers-too', (_req, res, next) => {
         next(new Error('secret detail'));
@@ -71,6 +82,70 @@ vi.mock('../../src/routes/index.js', async (importActual) => {
       app.get('/api/probe/half-described', (_req, res) => {
         res.type('html').set('Content-Encoding', 'gzip');
         throw new Error('secret detail');
+      });
+      app.get('/api/probe/bad-header', () => {
+        const headers = {
+          'Retry-After': 'a\nb',
+          ':status': '502',
+          'X-Detail': 'a\nb',
+        };
+        throw Object.assign(new Error('secret detail'), {
+          status: 409,
+          headers,
+        });
+      });
+      // The error of an upstream service's client, with that service's reply in it.
+      app.get('/api/probe/upstream', () => {
+        const headers = {
+          'set-cookie': 'secret',
+          'www-authenticate': 'Basic',
+          'transfer-encoding': 'chunked',
+          'content-encoding': 'gzip',
+          'retry-after': 7,
+        };
+        throw Object.assign(new Error('secret detail'), {
+          status: 401,
+          headers,
+        });
+      });
+      app.post('/api/probe/forward', async (req) => {
+        const body = req as unknown as RequestInit['body'];
+        const nowhere = 'http://127.0.0.1:1/';
+        await fetch(nowhere, {
+          method: 'POST',
+          body,
+          duplex: 'half',
+        } as RequestInit);
+      });
+      app.post('/api/probe/fails-twice', (_req, _res, next) => {
+        next(Object.assign(new Error('secret detail'), { status: 400 }));
+        throw new Error('secret detail');
+      });
+      app.get('/api/probe/plain-object', () => {
+        throw Object.assign(Object.create(null) as object, {
+          status: 404,
+          message: 'no such',
+        });
+      });
+      app.get('/api/probe/no-stack', () => {
+        throw Object.assign(new Error('bare'), { stack: undefined });
+      });
+      app.get('/api/probe/cause', () => {
+        throw new Error('outer', { cause: new Error('inner') });
+      });
+      app.get('/api/probe/download', (_req, res) => {
+        res.set({
+          'Cache-Control': 'public, max-age=31536000',
+          'Content-Disposition': 'attachment; filename="report.csv"',
+          'Transfer-Encoding': 'chunked',
+          'X-Kept': 'yes',
+        });
+        res.statusMessage = 'All good';
+        throw new Error('secret detail');
+      });
+      app.get('/api/probe/own-unzip', () => {
+        const failure = { code: 'Z_BUF_ERROR', status: 502 };
+        throw Object.assign(new Error('secret detail'), failure);
       });
       app.get('/api/probe/half-sent', (_req, res) => {
         res.write('partial');
@@ -131,7 +206,10 @@ describe('input the server refuses says where and why', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await request(server)
       .post('/api/probe/body')
-      .set({ 'Content-Type': 'application/json', 'Content-Encoding': encoding })
+      .set({
+        'Content-Type': 'application/json',
+        'Content-Encoding': encoding,
+      })
       .send('{"not":"compressed"}');
     expectJsonError(res, 400, error);
     expect(log).not.toHaveBeenCalled();
@@ -139,7 +217,9 @@ describe('input the server refuses says where and why', () => {
 
   it('takes a JSON body and an encoded path', async () => {
     expect((await post('{"a":1}')).body).toEqual({ received: { a: 1 } });
-    expect((await request(server).get('/api/probe/path/a%20b')).body).toEqual({ id: 'a b' });
+    expect((await request(server).get('/api/probe/path/a%20b')).body).toEqual({
+      id: 'a b',
+    });
   });
 });
 
@@ -155,6 +235,9 @@ describe('any other error under /api names its status alone, and is logged', () 
     ['status', 409, 'Conflict'],
     ['database', 400, 'Bad Request'],
     ['missing-file', 404, 'Not Found'],
+    ['bad-header', 409, 'Conflict'],
+    ['plain-object', 404, 'Not Found'],
+    ['own-unzip', 502, 'Bad Gateway'],
   ])('%s: %i', async (probe, status, error) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = await request(server).get(`/api/probe/${probe}`);
@@ -181,6 +264,65 @@ describe('any other error under /api names its status alone, and is logged', () 
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     await request(server).get('/api/probe/credentials');
     expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Error: upstream\n +at /));
+  });
+
+  it("keeps back an upstream service's headers, all but how long to wait", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(server).get('/api/probe/upstream');
+    expectJsonError(res, 401, 'Unauthorized');
+    expect(res.headers).not.toHaveProperty('set-cookie');
+    expect(res.headers).not.toHaveProperty('www-authenticate');
+    expect(res.headers['retry-after']).toBe('7');
+  });
+
+  it('answers when the body was being forwarded with fetch', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(server).post('/api/probe/forward').send('some body').timeout(3_000);
+    expectJsonError(res, 500, 'Internal Server Error');
+  });
+
+  it('answers the first of two errors', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(server).post('/api/probe/fails-twice').send('some body');
+    expectJsonError(res, 400, 'Bad Request');
+  });
+
+  it.each([
+    ['plain-object', /^Not an Error: no such$/],
+    ['no-stack', /^Error: bare$/],
+    ['cause', /^Error: outer\n[^]*\nCaused by: Error: inner\n +at /],
+  ])('logs what failed: %s', async (probe, line) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await request(server).get(`/api/probe/${probe}`);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(line));
+  });
+
+  it('drops what was said about the answer that was not sent', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(server).get('/api/probe/download');
+    expectJsonError(res, 500, 'Internal Server Error');
+    expect(res.headers).not.toHaveProperty('content-disposition');
+    expect(res.headers).not.toHaveProperty('transfer-encoding');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['x-kept']).toBe('yes');
+  });
+
+  it('logs nothing for a client that leaves before its body is in', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { port } = server.address() as AddressInfo;
+    const connected = once(server, 'connection') as Promise<[Socket]>;
+    const socket = connect(port, '127.0.0.1');
+    const [served] = await connected;
+    const left = new Promise((gone) => served.once('close', gone));
+    socket.write(
+      'POST /api/probe/body HTTP/1.1\r\nHost: a\r\nContent-Type: application/json\r\n' +
+        'Content-Length: 50\r\n\r\n{',
+    );
+    await once(server, 'request');
+    socket.destroy();
+    await left;
+    await new Promise((next) => setImmediate(next));
+    expect(log).not.toHaveBeenCalled();
   });
 
   it.each([

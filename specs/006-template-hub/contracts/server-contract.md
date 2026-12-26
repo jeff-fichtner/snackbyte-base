@@ -47,9 +47,10 @@ is refused with where it was sent, then why: `body: Unexpected end of JSON input
 `path: Failed to decode param '%zz'`. A body its parser will not take is refused in the same shape,
 `413` over the size limit and `415` for its charset or encoding. The body is read only where a route
 names a parser (`express.json()`). The reason is the framework's own and can quote part of what was
-sent. Every other error an endpoint raises is answered with its status's name alone, and with its
-headers when the error itself carries a status. Its stack trace is logged, and its message never
-reaches the client. An answer that had already begun is cut off instead. The
+sent. Every other error an endpoint raises is answered with its status's name alone. Of an error's
+own headers only `Retry-After` and `Content-Range` are sent, and only when it carries a status. Its
+stack trace is logged, with its cause's, and its message never reaches the client. An answer that had
+already begun is cut off instead. The
 Node server does not check the type of a query, path or body value: that is the endpoint's own code.
 
 ## Configuration it reads

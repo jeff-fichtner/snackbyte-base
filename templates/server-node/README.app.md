@@ -54,5 +54,7 @@ An endpoint is a function in its own file under `src/routes/`, given a route in
 
 An error an endpoint throws is answered with its status's name alone, and its stack trace is logged:
 its message never reaches the client. One with no status is a 500,
-`{ "error": "Internal Server Error" }`. This is `src/routes/errors.ts`, which `src/server.ts` mounts
+`{ "error": "Internal Server Error" }`. The error of an upstream service's client carries that service's
+status: an endpoint that lets a 401 from one through answers its own caller 401, so catch it and answer
+with your own. This is `src/routes/errors.ts`, which `src/server.ts` mounts
 after the routes.

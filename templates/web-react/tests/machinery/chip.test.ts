@@ -24,8 +24,9 @@ afterAll(() => {
 });
 
 // A version unlikely to appear by accident, so its presence in the prerendered root is a
-// reliable signal the chip rendered (the chip prints `v<number>`; it only renders when shown).
-const PROBE_VERSION = '9.9.9';
+// reliable signal the chip rendered (it only renders when shown). Shaped like the git tag a deploy
+// passes, `v` included.
+const PROBE_VERSION = 'v9.9.9-dev';
 
 function buildWith(env: Record<string, string>): string {
   execFileSync('node', ['scripts/build.mjs'], {
@@ -41,7 +42,7 @@ function buildWith(env: Record<string, string>): string {
   return readFileSync(distIndex, 'utf8');
 }
 
-const htmlHasChip = (html: string): boolean => html.includes(`v${PROBE_VERSION}`);
+const htmlHasChip = (html: string): boolean => html.includes('9.9.9');
 
 describe('version chip is build-keyed (APP_ENV_NAME -> isPublicFace)', () => {
   it('renders the chip on a non-public-face environment (staging)', () => {
@@ -56,5 +57,10 @@ describe('version chip is build-keyed (APP_ENV_NAME -> isPublicFace)', () => {
     expect(htmlHasChip(buildWith({ APP_ENV_NAME: 'staging', APP_IS_PUBLIC_FACE: 'true' }))).toBe(
       true,
     );
+  });
+
+  it.each(['v9.9.9-dev', '9.9.9-dev'])('shows the version %s with one v', (version) => {
+    const html = buildWith({ APP_ENV_NAME: 'staging', APP_VERSION: version });
+    expect(html).toContain('>v9.9.9-dev<');
   });
 });

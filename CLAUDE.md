@@ -28,7 +28,7 @@ Active feature — the template hub (snackbyte-base composes an app from standal
 lives in `hub/`): `specs/006-template-hub/plan.md`
 
 Prior feature — consume the release-flow GitHub Action (the CI-side release flow is delegated to
-`snackbyte-release-flow-action@v1`; the app-runtime manifest readers stay):
+`snackbyte-release-flow-action`; the app-runtime manifest readers stay):
 `specs/005-release-flow-action/spec.md`
 
 Moved out — the ClickUp task-sync extension is no longer *authored* here. It is a Spec Kit
@@ -74,7 +74,7 @@ list grew:
   `package.json` replaces outright.
 - `.github/workflows/ci-cd.yml`, and `.github/` once empty. CI is installed per repo
   from `CONSUMING.md` in `jeff-fichtner/snackbyte-release-flow-action`, which is the
-  authoritative source for the wiring, the `@v1` pin, the version-strategy choice, and
+  authoritative source for the wiring, the commit-SHA pin, the version-strategy choice, and
   the repo settings a tag-pushing workflow needs.
 
 `environments.json` is deliberately NOT on that list — it is app build input (each part's
@@ -94,8 +94,10 @@ Three repos, no overlap, each the single source for its half:
 - **`project-setup` (the checklist)** — the ORDER of setup and the yes/no per step. It points
   at owners; it does not restate their mechanics.
 - **`snackbyte-release-flow-action` → `CONSUMING.md`** — everything about the release flow:
-  the recipes, version derivation, promotion, subdirectory wiring, and the two repo settings
-  it needs (the Actions write permission and branch protection).
+  the recipes, version derivation, promotion, subdirectory wiring, and the repo settings it
+  needs (the default branch, branch protection, and requiring actions pinned to a commit SHA).
+  The repository's default workflow permission stays at read: the tagging job's own
+  `contents: write` is what pushes the tag.
 - **this repo** — the app skeleton, and the Cloud Run deploy template's `DEPLOY.md` for what
   happens *after* a tag exists: GCP, Cloud Run, Workload Identity, the per-app deploy job.
 

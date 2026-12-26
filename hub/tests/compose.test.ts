@@ -90,8 +90,8 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
     server = startGroup(dir, 'npm', ['start'], { ...local, PORT: String(port) });
     await waitFor(`http://localhost:${port}/`);
   });
-  afterAll(() => {
-    stop(server);
+  afterAll(async () => {
+    await stop(server);
     remove(dir);
   });
 
@@ -311,8 +311,8 @@ describe.each([
     if (init.status !== 0) throw new Error(init.stderr);
     linkInstalls(dir, { web: 'web-react', server: SERVER[api] });
   });
-  afterAll(() => {
-    stop(dev);
+  afterAll(async () => {
+    await stop(dev);
     remove(dir);
   });
 
@@ -338,22 +338,17 @@ describe.each([
     expect(((await res.json()) as { status: string }).status).toBe('ok');
   }, 150_000);
 
-  // `dotnet watch` outlives the Ctrl-C, so a C# app is not covered here.
-  it.skipIf(api === 'dotnet')(
-    'stops every part on Ctrl-C',
-    async () => {
-      // A terminal sends Ctrl-C to the whole process group. A part that outlives it holds its port, and
-      // the next `npm run dev` cannot start.
-      process.kill(-dev.pid!, 'SIGINT');
-      const answers = () =>
-        fetch(`http://localhost:${apiPort}/api/health`).then(
-          () => true,
-          () => false,
-        );
-      await expect.poll(answers, { timeout: 15_000 }).toBe(false);
-    },
-    20_000,
-  );
+  it('stops every part on Ctrl-C', async () => {
+    // A terminal sends Ctrl-C to the whole process group. A part that outlives it holds its port, and
+    // the next `npm run dev` cannot start.
+    process.kill(-dev.pid!, 'SIGINT');
+    const answers = () =>
+      fetch(`http://localhost:${apiPort}/api/health`).then(
+        () => true,
+        () => false,
+      );
+    await expect.poll(answers, { timeout: 15_000 }).toBe(false);
+  }, 20_000);
 });
 
 describe('the repo before composing', () => {

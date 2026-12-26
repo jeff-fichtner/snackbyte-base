@@ -3,6 +3,7 @@ import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
 import { Agent, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
+import { Readable, Writable } from 'node:stream';
 import express, { type Express } from 'express';
 import request from 'supertest';
 import { createApp } from '../../src/server.js';
@@ -117,6 +118,15 @@ vi.mock('../../src/routes/index.js', async (importActual) => {
           duplex: 'half',
         } as RequestInit);
       });
+      app.post('/api/probe/forward-web', async (req) => {
+        const init = { method: 'POST', body: Readable.toWeb(req), duplex: 'half' };
+        await fetch('http://127.0.0.1:1/', init as unknown as RequestInit);
+      });
+      app.post('/api/probe/stuck-pipe', (req, _res, next) => {
+        req.pipe(stuck);
+        req.once('data', () => next(new Error('secret detail')));
+      });
+      app.post('/api/probe/form', express.urlencoded({ extended: true, parameterLimit: 1 }));
       app.post('/api/probe/fails-twice', (_req, _res, next) => {
         next(Object.assign(new Error('secret detail'), { status: 400 }));
         throw new Error('secret detail');
@@ -156,6 +166,8 @@ vi.mock('../../src/routes/index.js', async (importActual) => {
 });
 
 let server: Server;
+/** A destination that never takes more than its first piece. */
+const stuck = new Writable({ write: () => undefined });
 
 beforeAll(async () => {
   server = await listenLocally(createApp('/no/web/build'));
@@ -196,6 +208,21 @@ describe('input the server refuses says where and why', () => {
   it('answers 415 for a body in a charset it cannot read', async () => {
     const res = await post('{}', 'application/json; charset=nope');
     expectJsonError(res, 415, 'body: unsupported charset "NOPE"');
+  });
+
+  it('answers 415 for a body in an encoding it cannot read', async () => {
+    const res = await request(server)
+      .post('/api/probe/body')
+      .set({ 'Content-Type': 'application/json', 'Content-Encoding': 'compress' })
+      .send('{}');
+    expectJsonError(res, 415, 'body: unsupported content encoding "compress"');
+  });
+
+  it.each([
+    ['too many fields', 'a=1&b=2', 413, 'body: too many parameters'],
+    ['fields nested too deep', `a${'[b]'.repeat(40)}=1`, 400, 'body: The input exceeded the depth'],
+  ])('refuses a form with %s', async (_name, form, status, error) => {
+    expectJsonError(await request(server).post('/api/probe/form').send(form), status, error);
   });
 
   it.each([
@@ -275,10 +302,19 @@ describe('any other error under /api names its status alone, and is logged', () 
     expect(res.headers['retry-after']).toBe('7');
   });
 
-  it('answers when the body was being forwarded with fetch', async () => {
+  it.each(['forward', 'forward-web', 'stuck-pipe'])(
+    'answers when the body is left unread: %s',
+    async (probe) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const res = await request(server).post(`/api/probe/${probe}`).send(Buffer.alloc(5_000_000));
+      expectJsonError(res, 500, 'Internal Server Error');
+    },
+  );
+
+  it('does not end an upload it stopped as if it were whole', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const res = await request(server).post('/api/probe/forward').send('some body').timeout(3_000);
-    expectJsonError(res, 500, 'Internal Server Error');
+    await request(server).post('/api/probe/stuck-pipe').send(Buffer.alloc(5_000_000));
+    expect(stuck.writableEnded).toBe(false);
   });
 
   it('answers the first of two errors', async () => {
@@ -299,6 +335,11 @@ describe('any other error under /api names its status alone, and is logged', () 
 
   it('drops what was said about the answer that was not sent', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { port } = server.address() as AddressInfo;
+    const sent = httpRequest({ host: '127.0.0.1', port, path: '/api/probe/download' }).end();
+    const [raw] = (await once(sent, 'response')) as [IncomingMessage];
+    raw.resume();
+    expect(raw.statusMessage).toBe('Internal Server Error');
     const res = await request(server).get('/api/probe/download');
     expectJsonError(res, 500, 'Internal Server Error');
     expect(res.headers).not.toHaveProperty('content-disposition');

@@ -34,9 +34,8 @@ A refused input's `error` in the Python server names the field by where it is, t
 `body: ...` for the body as a whole; a header or cookie an endpoint declares is named the same way.
 Several problems are joined with `; `. The refused value itself is left out, though a reason can
 quote part of it. A body that cannot be read at all, such as one that is not UTF-8, is a `400` with
-`{ "error": "There was an error parsing the body" }`. The other servers have no such rule: outside
-development, the C# server answers input it cannot bind with the framework's own `400` and an empty
-body, and the Node server checks only what an endpoint's own code checks.
+`{ "error": "There was an error parsing the body" }`. The C# server has no such rule: outside
+development it answers input it cannot bind with the framework's own `400` and an empty body.
 
 With no API (server-node `--api=no`), `/api/...` is not special: it falls through to `index.html`.
 

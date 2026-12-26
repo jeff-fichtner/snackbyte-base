@@ -1,7 +1,7 @@
 // The resolver for --api=yes and --api=no, end to end: copy the project to a scratch folder,
 // resolve it, build it, run its own tests, start the built server, and check it is the server those
 // choices describe, already formatted.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
   cpSync,
@@ -16,6 +16,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Two of these run the resolved server's own tests, lint and typecheck.
+vi.setConfig({ testTimeout: 30_000 });
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 type Api = 'yes' | 'no';

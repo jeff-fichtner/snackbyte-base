@@ -1,9 +1,10 @@
 """Input an endpoint's types refuse is answered in the shape of every other error."""
 
 from pathlib import Path
-from typing import Literal, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 import pytest
+from fastapi import Cookie, Header
 from fastapi.testclient import TestClient
 from pydantic import Json
 
@@ -37,6 +38,11 @@ def client(no_web_root: Path) -> TestClient:
 
     @app.post("/devices")
     async def add_device(device: Device) -> None: ...
+
+    @app.get("/sessions")
+    async def read_session(
+        x_token: Annotated[int, Header()], session: Annotated[int, Cookie()]
+    ) -> None: ...
 
     return TestClient(app)
 
@@ -86,6 +92,24 @@ def test_a_refused_body_names_the_field_and_why(client: TestClient, body: str, e
 
     assert response.status_code == 422
     assert response.json() == {"error": error}
+
+
+def test_a_refused_header_and_cookie_are_named_by_where_they_were_sent(client: TestClient) -> None:
+    response = client.get("/sessions", headers={"x-token": "abc", "cookie": "session=abc"})
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "error": f"header.x-token: {NOT_AN_INTEGER}; cookie.session: {NOT_AN_INTEGER}"
+    }
+
+
+def test_a_body_that_cannot_be_read_is_a_400_in_the_same_shape(client: TestClient) -> None:
+    response = client.post(
+        "/devices", content=b'{"name": "\xff"}', headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "There was an error parsing the body"}
 
 
 def test_every_refused_field_is_named(client: TestClient) -> None:

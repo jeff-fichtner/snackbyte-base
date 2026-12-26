@@ -9,6 +9,7 @@ import {
   rmSync,
   symlinkSync,
 } from 'node:fs';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,14 +71,17 @@ export function startGroup(
   return spawn(command, args, { cwd: dir, env, stdio: ['ignore', out, out], detached: true });
 }
 
-/** Ends a process group started by `startGroup`. */
-export function stop(child: ChildProcess | undefined): void {
+/** Ends a process group started by `startGroup`; resolves once the command itself has exited. */
+export async function stop(child: ChildProcess | undefined): Promise<void> {
   if (child?.pid === undefined) return;
+  const exited =
+    child.exitCode === null && child.signalCode === null ? once(child, 'exit') : undefined;
   try {
     process.kill(-child.pid, 'SIGTERM');
   } catch {
     /* already gone */
   }
+  await exited;
 }
 
 /** Resolves once `url` answers 200, or throws after `timeoutMs`. */

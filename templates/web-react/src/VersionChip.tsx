@@ -8,10 +8,12 @@ import { version } from './version';
 export function VersionChip() {
   if (!version.display) return null;
 
+  // A deploy passes its git tag as the version, `v` included; a local build's number has none.
+  const number = `v${version.number.replace(/^v/, '')}`;
   const label =
     version.commit && version.commit !== 'dev'
-      ? `v${version.number} · ${version.commit.slice(0, 7)}`
-      : `v${version.number}`;
+      ? `${number} · ${version.commit.slice(0, 7)}`
+      : number;
 
   return (
     <div

@@ -47,7 +47,8 @@ its own name alone, without the classes that hold it. The refused value itself i
 reason can quote part of it. The status is the framework's own, in every host environment.
 
 The C# server refuses a body as a whole in the same shape. A multipart form cut short is a `400`
-(`body: Invalid multipart form: ...`). One over the size limit is a `413` that names the limit
+(`body: Invalid multipart form: ...`), and so is a form over one of the reader's own limits or without
+its boundary (`body: Missing content-type boundary.`). One over the size limit is a `413` that names the limit
 (`body: Request body too large. ...`). One of a media type the endpoint does not take, or of none, is
 a `415` that names those it takes (`body: Content-Type should be application/json`), and one in an
 unknown charset is a `415` too (`body: Content-Type should name a known charset`). A path and method

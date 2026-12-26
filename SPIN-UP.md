@@ -166,31 +166,30 @@ It is reversible and shows up in version control.
 
 In `server/`:
 
-1. Create `src/routes/index.ts`:
-
-   ```ts
-   import type { Express } from 'express';
-
-   export function registerRoutes(app: Express): void {
-     // app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
-   }
-   ```
-
-2. In `src/server.ts`, import `registerRoutes` from `./routes/index.js` and call it inside
-   `createApp()`, before the static middleware.
+1. Take these from `server-node` in the template, at the version in `.template.json`, or at the newest
+   one if that has no `src/routes/errors.ts`:
+   - `src/routes/`
+   - `tests/app/api-errors.test.ts`, and `tests/app/server-smoke.test.ts` to replace
+     `static-smoke.test.ts`
+   - the "Adding an endpoint" part of `README.app.md`, for `README.md`
+2. In `src/server.ts`, inside `createApp()` and before the static middleware, add what that version's
+   `server.ts` has there: the call to `registerRoutes`, the 404 for an unknown `/api` path, and the
+   `app.use` of `answerError`, in that order, with their imports.
 3. Add a dev script to the root `package.json`: `"dev:server": "npm --prefix server run dev"`.
 4. In `web/vite.config.ts`, add the dev proxy to the object passed to `defineConfig`:
    `server: { proxy: { '/api': process.env.API_URL } }`, and add `API_URL=http://localhost:8080`
    to the root `.env` (and `API_URL` to its `# config:` line).
-5. Add a server test under `server/tests/app/`: start the app with `listenLocally` from
-   `server/tests/support/listen.ts` and request it via supertest, as `server-smoke.test.ts` does.
+5. In the root `README.md`, say that `server/` serves the API too.
 
 ### A Node API → no API (`node` → `none`)
 
-1. Delete `server/src/routes/` and, in `server/src/server.ts`, the `registerRoutes` import and call.
+1. Delete `server/src/routes/` and, in `server/src/server.ts`, the `registerRoutes` import and call,
+   the `/api` 404, and the `answerError` import and its `app.use`.
 2. Remove `dev:server` from the root `package.json`.
-3. Remove the `/api` proxy from `web/vite.config.ts` and `API_URL` from the root `.env`.
-4. Remove any API tests under `server/tests/app/`.
+3. Remove the `/api` proxy, `requireApiUrl` and their comments from `web/vite.config.ts`, and
+   `API_URL` from the root `.env`.
+4. Remove any API tests under `server/tests/app/`, "Adding an endpoint" from `server/README.md`, and
+   the API from what the root `README.md` says of `server/`.
 
 ### Changing the server's language
 

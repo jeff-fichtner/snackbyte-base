@@ -9,8 +9,9 @@
  *   --api=yes  the server serves the built web app AND an API under /api (with /api/health and
  *              /api/version to start from), and has a dev process.
  *   --api=no   the server only serves the built web app: src/routes/ and their registration are
- *              removed, the no-API smoke test replaces the API one, and the server has no dev process
- *              (in development the web dev server serves the pages).
+ *              removed, with their tests and the README's part on endpoints; the no-API smoke test
+ *              replaces the API one, and the server has no dev process (in development the web dev
+ *              server serves the pages).
  *   --name     the app's name: the package name and the 1Password item.
  *
  * After it runs there is no API switch left: the server simply is what it is. Adding or removing the
@@ -70,10 +71,13 @@ if (api === 'yes') {
 } else {
   rmSync(path('src/routes'), { recursive: true, force: true });
   rmSync(path('tests/app/server-smoke.test.ts'), { force: true });
+  rmSync(path('tests/app/api-errors.test.ts'), { force: true });
   renameSync(path('tests/no-api/static-smoke.test.ts'), path('tests/app/static-smoke.test.ts'));
   rmSync(path('tests/no-api'), { recursive: true, force: true });
   // Without an API there is nothing to run in development: the web dev server serves the pages.
   edit('template.json', (text) => text.replace(/^\s*"dev": .*\n/m, ''));
+  // The README's last section.
+  edit('README.app.md', (text) => text.replace(/\n## Adding an endpoint\n[\s\S]*$/, ''));
 }
 
 // The app's name.

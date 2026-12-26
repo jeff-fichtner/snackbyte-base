@@ -1,7 +1,7 @@
 // The resolver for --api=yes and --api=no, end to end: copy the project to a scratch folder,
 // resolve it, build it, run its own tests, start the built server, and check it is the server those
 // choices describe, already formatted.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import {
   cpSync,
@@ -16,6 +16,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Two of these run the resolved server's own tests, lint and typecheck.
+vi.setConfig({ testTimeout: 30_000 });
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 type Api = 'yes' | 'no';
@@ -95,8 +98,16 @@ describe.each([
     expect('dev' in manifest).toBe(api === 'yes');
   });
 
-  it('keeps the smoke test for its choice, and its own tests pass', () => {
+  it(`${api === 'yes' ? 'says' : 'does not say'} in its README how to add an endpoint`, () => {
+    const readme = readFileSync(join(dir, 'README.app.md'), 'utf8');
+    expect(readme.includes('## Adding an endpoint')).toBe(api === 'yes');
+    expect(readme.includes('src/routes')).toBe(api === 'yes');
+    expect(readme).toContain('## How it fits');
+  });
+
+  it('keeps the tests for its choice, and its own tests pass', () => {
     expect(existsSync(join(dir, 'tests/app/server-smoke.test.ts'))).toBe(api === 'yes');
+    expect(existsSync(join(dir, 'tests/app/api-errors.test.ts'))).toBe(api === 'yes');
     expect(existsSync(join(dir, 'tests/app/static-smoke.test.ts'))).toBe(api === 'no');
     expect(existsSync(join(dir, 'tests/no-api'))).toBe(false);
     const run = spawnSync(join(dir, 'node_modules/.bin/vitest'), ['run', 'tests/app'], {

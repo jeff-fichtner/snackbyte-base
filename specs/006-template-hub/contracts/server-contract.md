@@ -11,6 +11,9 @@ server-node, server-dotnet and server-python all meet it; their tests assert it.
 | `GET /api/version` (with an API) | `200`, JSON `{ "number", "commit", "buildDate", "environment" }` |
 | `GET /` and any path that is not a file or a route | the web build's `index.html` (single-page fallback) |
 | an unknown `/api/...` path (with an API) | `404`, JSON `{ "error": "Not found" }` |
+| a query, path or body value the endpoint's declared types refuse (server-dotnet) | `400`, JSON `{ "error": "<where.field: why>" }` |
+| a body over the server's size limit (server-dotnet) | `413`, JSON `{ "error": "body: <why>" }` |
+| a body whose media type the `/api` endpoint does not take, or whose charset is unknown (server-dotnet) | `415`, JSON `{ "error": "body: <why>" }` |
 | a file in the web build | that file |
 | every response, when the baked environment has `noindex: true` | header `X-Robots-Tag: noindex` |
 
@@ -25,6 +28,29 @@ profile). In the image both report `APP_VERSION`; a local root `start` reports `
 The Python server's notion of a production run is a build made for an environment (`APP_ENV_NAME`
 set). It has no fallback there: startup fails naming whichever of `APP_VERSION`, `BUILD_GIT_COMMIT`
 and `BUILD_DATE` is missing. A build made for none reports `0.0.0-dev`, `dev` and `dev`.
+
+A refused input's `error` in the C# server names where the value was sent, then the field, then why:
+`query.limit: Input should be a valid Int32`, `path.number: ...`, `body.owner.floor: Field required`,
+or `body: ...` for the body as a whole; a header an endpoint declares is named the same way. It names
+the first parameter refused, and the required properties missing from one object of a JSON body (the
+first few, when there are many), joined with `; `. A field of a class filled from a form is named by
+its own name alone, without the classes that hold it. The refused value itself is left out, though a
+reason can quote part of it. The status is the framework's own, in every host environment.
+
+The C# server refuses a body as a whole in the same shape. A multipart form cut short is a `400`
+(`body: Invalid multipart form: ...`). One over the size limit is a `413` that names the limit
+(`body: Request body too large. ...`). One of a media type the endpoint does not take, or of none, is
+a `415` that names those it takes (`body: Content-Type should be application/json`), and one in an
+unknown charset is a `415` too (`body: Content-Type should name a known charset`). A path and method
+no endpoint takes stay the `404` of an unknown path, whatever the body's media type.
+
+Some refusals on the C# server are not in this shape. A value a route constraint refuses
+(`{number:int}`) matches no endpoint, so it is the `404` of an unknown path. What an endpoint's own
+code refuses with a `BadHttpRequestException`, or a type's own `BindAsync` leaves out, is
+`{ "error" }` with that text as it is. A bare status from an endpoint that reads the body itself is
+sent as it is. A JSON body the client cuts short, and a form the server cannot store, keep the
+framework's `400` with an empty body. In an app that turns anti-forgery on and sends the token in the
+form, a form that cannot be read is refused for its token, with a `400`.
 
 With no API (server-node `--api=no`), `/api/...` is not special: it falls through to `index.html`.
 

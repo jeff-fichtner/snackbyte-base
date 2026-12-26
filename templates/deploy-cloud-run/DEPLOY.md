@@ -41,12 +41,12 @@ branch in the push trigger's `branches:` (a push to a branch not listed there ru
 in the per-app deploy job, its entry in the `environment:` map and its entry in the runtime SA map.
 Its service name needs no entry: the job builds it, `<service>` for the public face and
 `<service>-<name>` for every other environment, so only one environment may be the public face. Its
-runtime SA must exist before that first push, and so must its GitHub environment if
-`<deployer-SA>` is bound per environment; "The staging environment" below is the worked example, and
-names the runbook for the rest of the hosting. The environment an image belongs to is **baked at
-build time** (immutable, like a serial number), so
-`/api/version` reports the environment the image was built for and the frontend and server never
-disagree.
+runtime SA must be created and granted (item 5 below) before that first push, and where
+`<deployer-SA>` is bound per GitHub environment, so must its environment, branch rule and binding;
+"The staging environment" below is the worked example, and names the runbook for the rest of the
+hosting. The environment an image belongs to is **baked at build time** (immutable, like a serial
+number), so `/api/version` reports the environment the image was built for and the frontend and
+server never disagree.
 
 ## Versioning and the release flow — owned by the Action
 

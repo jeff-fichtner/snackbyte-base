@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -226,6 +228,56 @@ public sealed class RefusedInputTests
         await AssertRefused(PostAs("text/plain", "{}", url), error, status: status);
     }
 
+    [Theory]
+    [InlineData("multipart/form-data", "/api/upload", "body: Missing content-type boundary.")]
+    [InlineData("application/x-www-form-urlencoded", "/api/form", "body: Form value count limit 1024 exceeded.")]
+    public async Task AFormThatCannotBeRead_IsToldWhy(string mediaType, string path, string error)
+    {
+        var form = string.Join('&', Enumerable.Range(0, 1100).Select(number => $"field{number}=1"));
+
+        await AssertRefused(PostAs(mediaType, form, path), error);
+        await AssertRefused(PostAs(mediaType, form, path), error, onKestrel: true);
+    }
+
+    [Theory]
+    [InlineData("application/json", "/json", HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData("application/x-www-form-urlencoded", "/form", HttpStatusCode.RequestEntityTooLarge)]
+    [InlineData("application/x-www-form-urlencoded", "/form", HttpStatusCode.BadRequest)]
+    public async Task ABareStatusGivenAheadOfTheEndpoint_IsAnsweredWithoutWaitingForTheBody(
+        string mediaType, string path, HttpStatusCode status)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddRefusedInput();
+        await using var app = builder.Build();
+        app.UseRefusedInput();
+        app.Use((HttpContext context, RequestDelegate _) =>
+        {
+            context.Response.StatusCode = (int)status;
+            return Task.CompletedTask;
+        });
+        app.MapPost("/json", (Owner owner) => owner.Floor);
+        app.MapPost("/form", ([FromForm] int floor) => floor).DisableAntiforgery();
+        await app.StartAsync();
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, new Uri(app.Urls.Single()).Port);
+        var connection = client.GetStream();
+
+        // The body is announced and never sent.
+        await connection.WriteAsync(Encoding.ASCII.GetBytes(
+            $"POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: {mediaType}\r\nContent-Length: 50\r\n\r\n"));
+        using var reader = new StreamReader(connection, Encoding.ASCII);
+        var statusLine = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3));
+        var headers = new List<string>();
+        while (await reader.ReadLineAsync() is { Length: > 0 } header)
+        {
+            headers.Add(header);
+        }
+
+        Assert.StartsWith($"HTTP/1.1 {(int)status} ", statusLine);
+        Assert.Contains("Content-Length: 0", headers);
+    }
+
     [Fact]
     public async Task AFormTheServerCannotStore_IsNotBlamedOnTheClient()
     {
@@ -284,6 +336,7 @@ public sealed class RefusedInputTests
     [Theory]
     [InlineData("Floor=x", "body.Floor: Input has the wrong type")]
     [InlineData("Floor=1&Door.Width=is+not+valid+for+%27Floor%27.", "body.Width: Input has the wrong type")]
+    [InlineData("Floor=1&Labels[k%27y]=secret", "body.k'y: Input has the wrong type")]
     public async Task ARefusedFieldOfAFormClass_IsNamedWithoutItsValue(string form, string error)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/form/room")
@@ -471,6 +524,8 @@ public sealed class RefusedInputTests
         public int Floor { get; set; }
 
         public Door? Door { get; set; }
+
+        public Dictionary<string, int>? Labels { get; set; }
     }
 
     private sealed record Grouped(int Number, int Limit, [FromQuery(Name = "page-size")] int? PageSize);

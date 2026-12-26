@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.Extensions.Options;
@@ -68,7 +69,9 @@ public static partial class RefusedInput
         var status = context.Response.StatusCode;
         var isTooLarge = status == StatusCodes.Status413PayloadTooLarge;
         var isForm = context.Request.HasFormContentType;
-        if (!(isTooLarge || (isForm && status == StatusCodes.Status400BadRequest)) || !IsBodyBound(context.GetEndpoint()))
+        if (!(isTooLarge || (isForm && status == StatusCodes.Status400BadRequest))
+            || !IsBodyBound(context.GetEndpoint())
+            || !IsBodyKnown(context))
         {
             return null;
         }
@@ -97,6 +100,17 @@ public static partial class RefusedInput
                 ? "body: Invalid multipart form: it ends without its closing boundary"
                 : null;
         }
+    }
+
+    /// <summary>
+    /// Whether the body has been read from, or is too large by the length it was sent with. Of any other
+    /// body nothing is known: something ahead of the endpoint gave the status, and a first read would
+    /// wait for a client that may still be sending. A server that does not say counts as having read it.
+    /// </summary>
+    private static bool IsBodyKnown(HttpContext context)
+    {
+        var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        return limit is null || limit.IsReadOnly || context.Request.ContentLength > limit.MaxRequestBodySize;
     }
 
     /// <summary>
@@ -145,7 +159,13 @@ public static partial class RefusedInput
             var formField = RefusedFormField().Match(refusal.Message);
             return formField.Success
                 ? $"body.{formField.Groups["name"].Value}: Input has the wrong type"
-                : $"body: {refusal.Message}";
+                : "body: Input has the wrong type";
+        }
+
+        // Why the form was refused, such as a missing boundary, is said only by the cause.
+        if (refusal.InnerException is InvalidDataException cause && UnreadableBody().IsMatch(refusal.Message))
+        {
+            return $"body: {cause.Message}";
         }
 
         return UnreadableBody().IsMatch(refusal.Message) ? $"body: {refusal.Message}" : refusal.Message;
@@ -322,8 +342,9 @@ public static partial class RefusedInput
     [GeneratedRegex("""^Failed to read parameter "[^"]* (?<name>\w+)" from the request body as JSON\.$""")]
     private static partial Regex RefusedBody();
 
-    // The refused value comes first and can hold anything, so the name is the last one quoted.
-    [GeneratedRegex("^The value '.*' is not valid for '(?<name>[^']*)'\\.$", RegexOptions.Singleline)]
+    // The refused value comes first and can hold anything, so the name is what follows the last "for". It
+    // can hold a quote too: in a dictionary, it is the key that was sent.
+    [GeneratedRegex("^The value '.*' is not valid for '(?<name>.*)'\\.$", RegexOptions.Singleline)]
     private static partial Regex RefusedFormField();
 
     [GeneratedRegex("""^(?:Failed to read|Invalid anti-forgery token found when reading) parameter "[^"]+" from the request body as form\.$|^Request body too large\.""")]

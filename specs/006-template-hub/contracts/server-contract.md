@@ -11,7 +11,7 @@ server-node, server-dotnet and server-python all meet it; their tests assert it.
 | `GET /api/version` (with an API) | `200`, JSON `{ "number", "commit", "buildDate", "environment" }` |
 | `GET /` and any path that is not a file or a route | the web build's `index.html` (single-page fallback) |
 | an unknown `/api/...` path (with an API) | `404`, JSON `{ "error": "Not found" }` |
-| a query, path or body value the endpoint's declared types refuse (server-python) | `422`, JSON `{ "error": "<which field and why>" }` |
+| a query, path, header, cookie or body value the endpoint's declared types refuse (server-python) | `422`, JSON `{ "error": "<which field and why>" }` |
 | a file in the web build | that file |
 | every response, when the baked environment has `noindex: true` | header `X-Robots-Tag: noindex` |
 

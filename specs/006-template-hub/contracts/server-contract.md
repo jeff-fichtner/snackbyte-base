@@ -13,6 +13,8 @@ server-node, server-dotnet and server-python all meet it; their tests assert it.
 | an unknown `/api/...` path (with an API) | `404`, JSON `{ "error": "Not found" }` |
 | a query, path, header, cookie or body value the endpoint's declared types refuse (server-python) | `422`, JSON `{ "error": "<which field and why>" }` |
 | a file in the web build | that file |
+| an `/api/...` request with a body that is not JSON, or a path value that cannot be decoded (server-node) | `400`, JSON `{ "error": "<where: why>" }` |
+| any other error an `/api/...` endpoint raises (server-node) | its status, or `500`; JSON `{ "error": "<the status's name>" }` |
 | every response, when the baked environment has `noindex: true` | header `X-Robots-Tag: noindex` |
 
 `/api/version` fields: `number` is `APP_VERSION` (or `0.0.0` when unset) in a production run and
@@ -39,6 +41,16 @@ body, and the Node server checks only what an endpoint's own code checks.
 With no API (server-node `--api=no`), `/api/...` is not special: it falls through to `index.html`.
 
 With no web build present, the fallback is a 404; the API still answers.
+
+No error under `/api` on the Node server is an HTML page or shows a stack trace. Input it cannot read
+is refused with where it was sent, then why: `body: Unexpected end of JSON input`,
+`path: Failed to decode param '%zz'`. A body its parser will not take is refused in the same shape,
+`413` over the size limit and `415` for its charset or encoding. The body is read only where a route
+names a parser (`express.json()`). The reason is the framework's own and can quote part of what was
+sent. Every other error an endpoint raises is answered with its status's name alone, and with its
+headers when the error itself carries a status. Its stack trace is logged, and its message never
+reaches the client. An answer that had already begun is cut off instead. The
+Node server does not check the type of a query, path or body value: that is the endpoint's own code.
 
 ## Configuration it reads
 

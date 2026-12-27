@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Api.Tests;
 
@@ -83,6 +85,12 @@ public sealed class RefusedInputTests
     {
         await AssertRefused(Post(body), error);
         await AssertRefused(Post(body, "/api/devices/inferred"), error);
+    }
+
+    [Fact]
+    public async Task MissingFields_AreNamedInEveryCulture()
+    {
+        await AssertRefused(Post("{}", "/api/devices/semicolons"), "body.name: Field required; body.owner: Field required");
     }
 
     [Theory]
@@ -237,6 +245,25 @@ public sealed class RefusedInputTests
 
         await AssertRefused(PostAs(mediaType, form, path), error);
         await AssertRefused(PostAs(mediaType, form, path), error, onKestrel: true);
+    }
+
+    [Fact]
+    public async Task AFormWithoutItsAntiforgeryToken_IsNotToldTheParameter()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddRefusedInput().AddAntiforgery();
+        await using var app = builder.Build();
+        app.UseRefusedInput();
+        app.UseAntiforgery();
+        app.MapPost("/form", ([FromForm] int floor) => floor);
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        var response = await client.SendAsync(PostAs("application/x-www-form-urlencoded", "floor=1", "/form"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("""{"error":"body: Invalid anti-forgery token"}""", await response.Content.ReadAsStringAsync());
     }
 
     [Theory]
@@ -434,6 +461,19 @@ public sealed class RefusedInputTests
         app.MapGet("/api/grouped/{number}", ([AsParameters] Grouped grouped) => grouped.Number);
         app.MapPost("/api/devices", ([FromBody] Device device) => device.Name);
         app.MapPost("/api/devices/inferred", (Device device) => device.Name);
+        app.MapPost("/api/devices/semicolons", (Device device) => device.Name)
+            .Add(endpoint =>
+            {
+                var bindAndRun = endpoint.RequestDelegate!;
+                endpoint.RequestDelegate = context =>
+                {
+                    // The list separator of German, French and most other European cultures.
+                    var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+                    culture.TextInfo.ListSeparator = ";";
+                    CultureInfo.CurrentUICulture = culture;
+                    return bindAndRun(context);
+                };
+            });
         app.MapPost("/api/orders", (Order order) => order.Count);
         app.MapPost("/api/form", ([FromForm] int floor) => floor).DisableAntiforgery();
         app.MapPost("/api/upload", (IFormFile plan) => plan.Length).DisableAntiforgery();

@@ -162,13 +162,19 @@ public static partial class RefusedInput
                 : "body: Input has the wrong type";
         }
 
-        // Why the form was refused, such as a missing boundary, is said only by the cause.
-        if (refusal.InnerException is InvalidDataException cause && UnreadableBody().IsMatch(refusal.Message))
+        var unreadable = UnreadableBody().Match(refusal.Message);
+        if (!unreadable.Success)
+        {
+            return refusal.Message;
+        }
+
+        // Why the form was refused, a limit passed or no boundary, is said only by the cause.
+        if (refusal.InnerException is InvalidDataException cause)
         {
             return $"body: {cause.Message}";
         }
 
-        return UnreadableBody().IsMatch(refusal.Message) ? $"body: {refusal.Message}" : refusal.Message;
+        return unreadable.Groups["token"].Success ? "body: Invalid anti-forgery token" : $"body: {refusal.Message}";
     }
 
     private static string DescribeType(Type type)
@@ -210,8 +216,9 @@ public static partial class RefusedInput
         var missing = MissingProperties().Match(why);
         if (missing.Success)
         {
-            var names = missing.Groups["names"].Value
-                .Split(", ")
+            // The serializer joins the names with the UI culture's list separator: ", " or "; ".
+            var names = ListSeparator()
+                .Split(missing.Groups["names"].Value)
                 .Select(name => $"{place}.{name.Trim('\'')}: Field required");
             return string.Join("; ", names);
         }
@@ -347,7 +354,7 @@ public static partial class RefusedInput
     [GeneratedRegex("^The value '.*' is not valid for '(?<name>.*)'\\.$", RegexOptions.Singleline)]
     private static partial Regex RefusedFormField();
 
-    [GeneratedRegex("""^(?:Failed to read|Invalid anti-forgery token found when reading) parameter "[^"]+" from the request body as form\.$|^Request body too large\.""")]
+    [GeneratedRegex("""^(?:Failed to read|(?<token>Invalid anti-forgery token found when reading)) parameter "[^"]+" from the request body as form\.$|^Request body too large\.""")]
     private static partial Regex UnreadableBody();
 
     // The type can hold spaces; the name is the last word in the quotes. The refused value follows, so
@@ -364,4 +371,7 @@ public static partial class RefusedInput
 
     [GeneratedRegex("^JSON deserialization for type '.*' was missing required properties(?: including: |, including the following: )(?<names>.*?)\\.?$")]
     private static partial Regex MissingProperties();
+
+    [GeneratedRegex(@"'?\W+? '?")]
+    private static partial Regex ListSeparator();
 }

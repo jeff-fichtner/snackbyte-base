@@ -58,9 +58,10 @@ Some refusals on the C# server are not in this shape. A value a route constraint
 (`{number:int}`) matches no endpoint, so it is the `404` of an unknown path. What an endpoint's own
 code refuses with a `BadHttpRequestException`, or a type's own `BindAsync` leaves out, is
 `{ "error" }` with that text as it is. A bare status from an endpoint that reads the body itself is
-sent as it is. A JSON body the client cuts short, and a form the server cannot store, keep the
-framework's `400` with an empty body. In an app that turns anti-forgery on and sends the token in the
-form, a form that cannot be read is refused for its token, with a `400`.
+sent as it is. A form the server cannot store keeps the framework's `400` with an empty body. A JSON
+body the client stops sending gets no `{ "error" }`: an empty `408` when it stalls, and no answer when
+the client closes. In an app that turns anti-forgery on and sends the token in the form, a form that
+cannot be read is refused for its token, with a `400`.
 
 With no API (server-node `--api=no`), `/api/...` is not special: it falls through to `index.html`.
 

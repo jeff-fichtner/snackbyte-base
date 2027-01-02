@@ -229,6 +229,7 @@ public sealed class RefusedInputTests
     [InlineData("http://admin.example.com/api/admin", HttpStatusCode.UnsupportedMediaType, "body: Content-Type should be application/json")]
     [InlineData("http://other.example.org/api/admin", HttpStatusCode.NotFound, "Not found")]
     [InlineData("http://a.example.net/api/admin/any", HttpStatusCode.UnsupportedMediaType, "body: Content-Type should be application/json")]
+    [InlineData("http://a.example.org/api/admin/any", HttpStatusCode.NotFound, "Not found")]
     [InlineData("http://a.example.net:81/api/admin/port", HttpStatusCode.UnsupportedMediaType, "body: Content-Type should be application/json")]
     [InlineData("http://a.example.net:82/api/admin/port", HttpStatusCode.NotFound, "Not found")]
     public async Task AnEndpointForOneHost_IsNotFoundOnAnother(string url, HttpStatusCode status, string error)

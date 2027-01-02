@@ -379,5 +379,10 @@ server and frontend.
   `.env*`, so the web build's `scripts/load-env.mjs` finds no file. Drop that line and a build
   whose `.env` holds a reference stops at the env guard. The running service reads only the
   environment its deploy sets.
+- **The job's credentials stay out of the upload.** `google-github-actions/auth` writes
+  `gha-creds-<id>.json` into the checkout, and `gcloud builds submit` uploads every file `.gitignore`
+  does not name. The app's `.gitignore` names it (`gha-creds-*.json`). Without that line, whoever can
+  read the source bucket can act as the deployer until the job ends. A `.gcloudignore`, if the app
+  adds one, replaces `.gitignore` here and needs the line too.
 - `gcloud` auth expiry, the `google-github-actions` Node deprecation, and other
   infrastructure-side gotchas are in `GCP-SETUP.md` (`project-setup` repo).

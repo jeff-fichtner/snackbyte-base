@@ -218,7 +218,7 @@ describe.each(COMBOS)('--api=$api --render=$render', ({ api, render, port, check
     expect(env).toContain('op run --env-file=.env -- npm run dev');
     expect(read(dir, 'environments.json')).toBe(read(repoRoot, 'environments.json'));
     const gitignore = read(dir, '.gitignore').split('\n');
-    expect(gitignore).toEqual(expect.arrayContaining(['.env*', '!.env']));
+    expect(gitignore).toEqual(expect.arrayContaining(['.env*', '!.env', 'gha-creds-*.json']));
     expect(read(dir, '.dockerignore').split('\n')).toContain('**/.env*');
   });
 

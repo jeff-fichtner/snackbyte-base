@@ -17,6 +17,10 @@ obj/
 .env*
 !.env
 
+# The deploy job's cloud credentials: google-github-actions/auth writes them into the checkout, and
+# `gcloud builds submit` uploads every file this list does not name.
+gha-creds-*.json
+
 # Logs
 *.log
 npm-debug.log*

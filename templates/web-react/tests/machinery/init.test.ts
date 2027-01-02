@@ -2,12 +2,15 @@
 //
 // The resolver across render × api, end to end: copy the project to a scratch folder, resolve it,
 // build it, and check the result is the project those choices describe, already formatted.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// One of these runs the resolved project's lint and typecheck.
+vi.setConfig({ testTimeout: 30_000 });
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 

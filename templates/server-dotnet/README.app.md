@@ -65,7 +65,9 @@ An endpoint is a handler in its own file under `src/Api`, mapped in `Program.cs`
    - A body sent as another media type than the endpoint takes, or with no `Content-Type`, is a 415
      that names the ones it takes: `{ "error": "body: Content-Type should be application/json" }`
      (`RefusedMediaType.cs`, asked by the `/api/{**path}` fallback).
-     An endpoint whose body is optional needs the `Content-Type` too, even when no body is sent.
+   - A body is optional when its parameter can be null (`Device? device`). A request with no body then
+     reaches the method, with or without a `Content-Type` (`NoBody.cs`). Where the body is not
+     optional, it is a 400: `{ "error": "body: Field required" }`.
    - An endpoint that takes the `HttpRequest` and reads the body itself gives its own answers: a bare
      status it returns is sent as it is.
 4. Test it in `tests/Api.Tests` the way `EndpointTests.cs` does: start the app with `ApiFactory`,

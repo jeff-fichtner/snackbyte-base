@@ -9,8 +9,12 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{Port.Read(Environment.GetEnvironmentVa
 // the server at startup instead of on its first request.
 builder.Services.AddSingleton(AppEnvironment.FromBuild());
 builder.Services.AddRefusedInput();
+builder.Services.AddNoBodyRouting();
 
 var app = builder.Build();
+
+// Takes back what AddNoBodyRouting set for routing alone, so nothing below sees it.
+app.UseNoBodyRouting();
 
 // A non-public environment (e.g. staging) serves exactly like production but must not be indexed
 // by search engines, or it competes with production as duplicate content. Registered ahead of the

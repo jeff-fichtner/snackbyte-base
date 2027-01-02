@@ -52,7 +52,9 @@ its boundary (`body: Missing content-type boundary.`). One over the size limit i
 (`body: Request body too large. ...`). One of a media type the endpoint does not take, or of none, is
 a `415` that names those it takes (`body: Content-Type should be application/json`), and one in an
 unknown charset is a `415` too (`body: Content-Type should name a known charset`). A path and method
-no endpoint takes stay the `404` of an unknown path, whatever the body's media type.
+no endpoint takes stay the `404` of an unknown path, whatever the body's media type. A request with
+neither a body nor a `Content-Type` reaches its endpoint: one whose body is optional runs, and for
+one whose body is not it is a `400` (`body: Field required`).
 
 Some refusals on the C# server are not in this shape. A value a route constraint refuses
 (`{number:int}`) matches no endpoint, so it is the `404` of an unknown path. What an endpoint's own

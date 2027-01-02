@@ -404,6 +404,43 @@ public sealed class RefusedInputTests
         Assert.Equal(HttpStatusCode.OK, added.StatusCode);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARequestWithoutABody_ReachesAnEndpointWhoseBodyIsOptional(bool onKestrel)
+    {
+        using var factory = new ApiFactory(hostEnvironment: "Production", endpoints: MapEndpoints, onKestrel: onKestrel);
+        using var client = factory.CreateServerClient();
+
+        var without = await client.PostAsync("/api/devices/optional", null);
+        var with = await client.SendAsync(Post("""{"name":"Door","owner":{"floor":1}}""", "/api/devices/optional"));
+
+        Assert.Equal(HttpStatusCode.OK, without.StatusCode);
+        Assert.Equal("no device, no type", await without.Content.ReadAsStringAsync());
+        Assert.Equal("Door, application/json; charset=utf-8", await with.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("/api/devices", HttpStatusCode.BadRequest, "body: Field required")]
+    [InlineData("/api/devices/inferred", HttpStatusCode.BadRequest, "body: Field required")]
+    [InlineData("/api/unmapped", HttpStatusCode.NotFound, "Not found")]
+    public async Task ARequestWithoutABody_IsToldWhatIsMissing(string path, HttpStatusCode status, string error)
+    {
+        await AssertRefused(new HttpRequestMessage(HttpMethod.Post, path), error, status: status);
+        await AssertRefused(new HttpRequestMessage(HttpMethod.Post, path), error, status: status, onKestrel: true);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("text/plain")]
+    public async Task AnOptionalBodyOfAnotherMediaType_IsRefusedAsAnyOther(string? mediaType)
+    {
+        await AssertRefused(
+            PostAs(mediaType, "{}", "/api/devices/optional"),
+            "body: Content-Type should be application/json",
+            status: HttpStatusCode.UnsupportedMediaType);
+    }
+
     private static HttpRequestMessage Get(string path)
     {
         return new HttpRequestMessage(HttpMethod.Get, path);
@@ -462,6 +499,8 @@ public sealed class RefusedInputTests
         app.MapGet("/api/grouped/{number}", ([AsParameters] Grouped grouped) => grouped.Number);
         app.MapPost("/api/devices", ([FromBody] Device device) => device.Name);
         app.MapPost("/api/devices/inferred", (Device device) => device.Name);
+        app.MapPost("/api/devices/optional", (HttpRequest request, Device? device) =>
+            $"{device?.Name ?? "no device"}, {request.ContentType ?? "no type"}");
         app.MapPost("/api/devices/semicolons", (Device device) => device.Name)
             .Add(endpoint =>
             {

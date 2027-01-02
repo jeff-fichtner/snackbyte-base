@@ -10,24 +10,28 @@
  *   node hub/deploy-proof.mjs check   --dir=<folder> [--url=<base> to check a local run, no token]
  *   node hub/deploy-proof.mjs delete  --dir=<folder>
  *
- * compose: copies this checkout into the new folder, composes it there with the server `--api`
- * names and `--render=prerender`, and commits it (the deploy names its build by commit). `--api`
- * takes the registry's server choices that have an API, since the checks call it.
+ * compose: copies the files git tracks in this checkout into the new folder, as they are now, makes
+ * that folder a repository of its own, composes the app there with the server `--api` names and
+ * `--render=prerender`, and commits it (the deploy names its build by commit). `--api` takes the
+ * registry's server choices that have an API, since the checks call it.
  *
  * create: creates the runtime service account (`--run-sa`, an id) with the one project role Cloud
  * Run needs, lets the deploy identity (`--deployer`, an id) act as it, submits the app's own
  * cloudbuild.yaml as the deploy identity, and then opens the service to authenticated callers on
  * its run.app address (`--ingress=all`, no public invoker), since the deploy locks it to a load
- * balancer the proof does not touch. Everything it creates is recorded in <folder>/.proof.json as
- * it goes, so a failed create can still be deleted.
+ * balancer the proof does not touch. It starts only when nothing holds the service's name, neither a
+ * service nor images, so delete can never remove what another deploy made. Everything it creates is
+ * recorded in <folder>/.proof.json as it goes, and what the build makes before the build is
+ * submitted, so a create that failed or was interrupted can still be deleted.
  *
  * check: /api/health, /api/version (the environment and the version the deploy set) and the page
  * (prerendered, with the noindex header exactly when the environment says so), called with the
  * signed-in account's identity token.
  *
- * delete: removes exactly what .proof.json records (the service, its images, the build's source
- * upload, the project role, the service account) and then the folder. Cloud Build's history and the
- * logs stay, as they do for every build.
+ * delete: cancels the build if it is still running, which could deploy the service again, and
+ * removes exactly what .proof.json records (the service, its images, the build's source upload, the
+ * project role, the service account) and then the folder. Cloud Build's history and the logs stay,
+ * as they do for every build.
  *
  * Every value is a flag with no default: each one names a real project, account or service, and a
  * guessed one would act on the wrong thing.
@@ -39,10 +43,10 @@ import { spawnSync } from 'node:child_process';
 import { readRegistry } from './lib/manifest.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const NOT_IN_A_CLONE =
-  /(^|\/)(node_modules|dist|coverage|out|bin|obj|\.venv|__pycache__|\.\w+_cache|\.git)(\/|$)|(^|\/)\.env\.[^/]*$|(^|\/)server\/public(\/|$)/;
 const TAG = 'v0.1.0-dev';
 const STATE = '.proof.json';
+/** The repository the deploy template's cloudbuild.yaml pushes images to. */
+const IMAGES = 'cloud-run-source-deploy';
 
 function fail(message) {
   console.error(`deploy-proof: ${message}`);
@@ -93,6 +97,15 @@ async function settle(what, call) {
   }
 }
 
+/** Stops when what `args` describes exists, or when that cannot be told. */
+function refuseTaken(what, message, args) {
+  const found = spawnSync('gcloud', args, { encoding: 'utf8' });
+  if (found.status === 0) fail(message);
+  if (!/Cannot find service|NOT_FOUND/.test(found.stderr)) {
+    fail(`could not confirm the name is free (${what}):\n${found.stderr}`);
+  }
+}
+
 const readState = (dir) => JSON.parse(readFileSync(join(dir, STATE), 'utf8'));
 const saveState = (dir, state) => writeFileSync(join(dir, STATE), JSON.stringify(state, null, 2));
 
@@ -106,15 +119,18 @@ function compose({ api, dir }) {
   const choices = apiChoices();
   if (!choices.includes(api)) fail(`--api must be one of ${choices.join(', ')}`);
   if (existsSync(dir)) fail(`${dir} already exists; compose makes a new folder`);
-  cpSync(root, dir, {
-    recursive: true,
-    filter: (src) => !NOT_IN_A_CLONE.test(src.slice(root.length)),
-  });
+  // Only what git tracks: a local file (notes, settings, an env file) would be committed into the
+  // app and uploaded with it.
+  const tracked = run('git', ['ls-files', '-z'], { cwd: root }).split('\0').filter(Boolean);
+  for (const file of tracked) {
+    if (existsSync(join(root, file))) cpSync(join(root, file), join(dir, file));
+  }
+  // Ahead of the resolver, which stages the app in the repository it finds: without one of its own,
+  // that is whichever repository the folder is inside.
+  run('git', ['init', '-q', '-b', 'dev'], { cwd: dir });
   run('node', ['hub/init.mjs', `--api=${api}`, '--render=prerender', '--name=hub-proof'], {
     cwd: dir,
   });
-  run('git', ['init', '-q', '-b', 'dev'], { cwd: dir });
-  run('git', ['add', '-A'], { cwd: dir });
   run('git', ['commit', '-q', '-m', 'hub deploy proof'], { cwd: dir });
   console.log(`\ncomposed a React app with the ${api} server in ${dir}`);
 }
@@ -125,25 +141,36 @@ async function create(flags) {
   if (existsSync(join(dir, STATE))) fail(`${dir}/${STATE} exists: delete what it records first`);
   const runSa = `${flags['run-sa']}@${project}.iam.gserviceaccount.com`;
   const deployerSa = `${deployer}@${project}.iam.gserviceaccount.com`;
-  // The proof deploys only to a service that does not exist yet, so it can never replace one.
-  const existing = spawnSync(
-    'gcloud',
-    [
-      'run',
-      'services',
-      'describe',
-      service,
-      `--project=${project}`,
-      `--region=${region}`,
-      '--format=value(metadata.name)',
-    ],
-    { encoding: 'utf8' },
-  );
-  if (existing.status === 0)
-    fail(`a Cloud Run service named ${service} already exists in ${region}`);
-  if (!/Cannot find service|NOT_FOUND/.test(existing.stderr)) {
-    fail(`could not confirm ${service} is free:\n${existing.stderr}`);
+  // The proof deploys only under a name nothing holds yet, so it can never replace a service, and
+  // deleting its images can never take another's.
+  const where = [`--project=${project}`, `--format=value(name)`];
+  refuseTaken('service', `a Cloud Run service named ${service} already exists in ${region}`, [
+    'run',
+    'services',
+    'describe',
+    service,
+    `--region=${region}`,
+    ...where,
+  ]);
+  refuseTaken('images', `${IMAGES} in ${region} already holds images named ${service}`, [
+    'artifacts',
+    'packages',
+    'describe',
+    service,
+    `--repository=${IMAGES}`,
+    `--location=${region}`,
+    ...where,
+  ]);
+  // The bucket Cloud Build uploads to by default. Naming a folder in it, so that delete knows where
+  // the upload is, makes gcloud skip its own check that the bucket is this project's.
+  const bucket = `${project.replace(/[:.]/g, '_').replaceAll('google', 'elgoog')}_${region}_cloudbuild`;
+  if (!run('gcloud', ['storage', 'buckets', 'list', `--filter=name=${bucket}`, ...where])) {
+    fail(
+      `${project} has no bucket ${bucket} for the build's source. Create it first:\n` +
+        `  gcloud storage buckets create gs://${bucket} --project=${project} --location=${region}`,
+    );
   }
+
   const state = { project, region, service, created: [] };
   const record = (entry) => {
     state.created.push(entry);
@@ -207,6 +234,13 @@ async function create(flags) {
     `_APP_ENV_NAME=${env}`,
     `_RUN_SA=${runSa}`,
   ].join(',');
+  // The source, the images and the service are recorded before the submit that makes them: from then
+  // on the build goes on by itself, whatever happens here.
+  const upload = `gs://${bucket}/source/hub-proof-${service}-${sha}`;
+  record({ kind: 'source-upload', url: upload });
+  record({ kind: 'image-package', repository: IMAGES, name: service });
+  record({ kind: 'cloud-run-service', name: service });
+  record({ kind: 'build', service });
   const buildId = run(
     'gcloud',
     [
@@ -217,6 +251,7 @@ async function create(flags) {
       `--substitutions=${substitutions}`,
       `--service-account=projects/${project}/serviceAccounts/${deployerSa}`,
       '--default-buckets-behavior=REGIONAL_USER_OWNED_BUCKET',
+      `--gcs-source-staging-dir=${upload}`,
       `--project=${project}`,
       `--region=${region}`,
       '--format=value(id)',
@@ -224,18 +259,6 @@ async function create(flags) {
     ],
     { cwd: dir },
   );
-  const source = run('gcloud', [
-    'builds',
-    'describe',
-    buildId,
-    `--project=${project}`,
-    `--region=${region}`,
-    '--format=value(source.storageSource.bucket,source.storageSource.object)',
-  ]).split(/\s+/);
-  record({ kind: 'source-upload', url: `gs://${source[0]}/${source[1]}` });
-  record({ kind: 'image-package', repository: 'cloud-run-source-deploy', name: service });
-  record({ kind: 'cloud-run-service', name: service });
-
   spawnSync(
     'gcloud',
     ['builds', 'log', '--stream', buildId, `--project=${project}`, `--region=${region}`],
@@ -341,9 +364,37 @@ async function check(flags) {
   console.log('  ✔ /api/health, /api/version and the page');
 }
 
-function remove({ dir }) {
+/**
+ * Cancels every build still running for the service, and returns once none is. A build that goes on
+ * would deploy the service again after it was deleted.
+ */
+async function stopBuilds({ project, region, service }) {
+  const target = [`--project=${project}`, `--region=${region}`];
+  for (let attempt = 1; ; attempt++) {
+    const ongoing = run('gcloud', [
+      'builds',
+      'list',
+      '--ongoing',
+      `--filter=substitutions._SERVICE=${service}`,
+      '--format=value(id)',
+      ...target,
+    ]);
+    if (!ongoing) return;
+    if (attempt === 31) throw new Error(`still running after 5 minutes: build ${ongoing}`);
+    if (attempt > 1) await new Promise((r) => setTimeout(r, 10_000));
+    // One that ended by itself in between refuses to be cancelled; the next list leaves it out.
+    spawnSync('gcloud', ['builds', 'cancel', ...ongoing.split('\n'), ...target], {
+      stdio: 'inherit',
+    });
+  }
+}
+
+async function remove({ dir }) {
   if (!existsSync(join(dir, STATE))) fail(`${dir}/${STATE} not found: nothing recorded to delete`);
   const { project, region, created } = readState(dir);
+  for (const { service } of created.filter((entry) => entry.kind === 'build')) {
+    await stopBuilds({ project, region, service });
+  }
   const problems = [];
   const attempt = (args) => {
     try {
@@ -383,7 +434,8 @@ function remove({ dir }) {
         `--project=${project}`,
         '--quiet',
       ]);
-    if (entry.kind === 'source-upload') attempt(['storage', 'rm', entry.url]);
+    if (entry.kind === 'source-upload')
+      attempt(['storage', 'rm', '--recursive', entry.url, `--project=${project}`]);
     if (entry.kind === 'project-role')
       attempt([
         'projects',

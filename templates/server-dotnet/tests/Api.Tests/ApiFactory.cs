@@ -81,9 +81,20 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         var inMemory = builder.Build();
         builder.ConfigureWebHost(web => web.UseKestrel(options => options.Listen(IPAddress.Loopback, 0)));
         _kestrel = builder.Build();
-        _kestrel.Start();
-        inMemory.Start();
+        Start(_kestrel);
+        Start(inMemory);
         return inMemory;
+    }
+
+    // Hosts of one builder share the signal that one has started, so Start alone can return too early.
+    private static void Start(IHost host)
+    {
+        host.Start();
+        var started = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted;
+        if (!started.WaitHandle.WaitOne(TimeSpan.FromMinutes(1)))
+        {
+            throw new TimeoutException("The app did not start within a minute.");
+        }
     }
 
     protected override void Dispose(bool disposing)

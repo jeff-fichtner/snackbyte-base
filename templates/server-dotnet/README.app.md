@@ -49,7 +49,26 @@ An endpoint is a handler in its own file under `src/Api`, mapped in `Program.cs`
    `Results.NotFound(new { error = "..." })`, `Results.Conflict(...)` and the like: the
    `/api/{**path}` fallback answers an unmapped API path with that same `{ error }` body, and it
    needs no change for a new endpoint.
-3. Test it in `tests/Api.Tests` the way `EndpointTests.cs` does: start the app with `ApiFactory`,
+3. Give what it takes the types it must have. Input that does not fit is refused before the method
+   runs, with a 400 whose `error` says which field and why:
+   `{ "error": "query.limit: Input should be a valid Int32" }`. The name starts with where the value
+   was sent (`path`, `query`, `body` or `header`), and a field inside a body is `body.owner.floor`.
+   Only the first parameter refused is named. The reason can quote part of what was sent.
+   - Leave a route value's type to the parameter (`/api/devices/{number}`, `int number`): a constraint
+     in the route (`{number:int}`) makes a value that does not fit an unmapped path, a 404.
+   - A field a JSON body must hold is a `required` property; one left out is otherwise its type's
+     default. A `null` sent for a `required` string or class still reaches the method, and `required`
+     does nothing on a class filled from a form: check those in the method.
+   - `RefusedInput.cs` writes these answers. A body the server cannot read is refused in the same
+     shape: a multipart form cut short is a 400, one over the server's size limit a 413
+     (`{ "error": "body: Request body too large. ..." }`), and one in an unknown charset a 415.
+   - A body sent as another media type than the endpoint takes, or with no `Content-Type`, is a 415
+     that names the ones it takes: `{ "error": "body: Content-Type should be application/json" }`
+     (`RefusedMediaType.cs`, asked by the `/api/{**path}` fallback).
+     An endpoint whose body is optional needs the `Content-Type` too, even when no body is sent.
+   - An endpoint that takes the `HttpRequest` and reads the body itself gives its own answers: a bare
+     status it returns is sent as it is.
+4. Test it in `tests/Api.Tests` the way `EndpointTests.cs` does: start the app with `ApiFactory`,
    call it with the client it gives, and check the status and the JSON.
 
 ## The .NET release

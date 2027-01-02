@@ -8,6 +8,7 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{Port.Read(Environment.GetEnvironmentVa
 // Resolved now, not on first use, so a build for an environment the manifest does not list stops
 // the server at startup instead of on its first request.
 builder.Services.AddSingleton(AppEnvironment.FromBuild());
+builder.Services.AddRefusedInput();
 
 var app = builder.Build();
 
@@ -24,13 +25,17 @@ app.Use(async (context, next) =>
     await next(context);
 });
 
+// Input an endpoint cannot take is answered with the { error } body every other error has.
+app.UseRefusedInput();
+
 app.MapGet("/api/health", Health.Get);
 app.MapGet("/api/version", (AppEnvironment environment, IHostEnvironment host) =>
     VersionInfo.Read(environment, host, Environment.GetEnvironmentVariable));
 
 // An API path no endpoint answers is a 404, not the web page, so an API client gets an error it can
-// act on rather than HTML.
-app.MapFallback("/api/{**path}", () => Results.NotFound(new { error = "Not found" }));
+// act on rather than HTML. One an endpoint does answer, but not for the body's media type, is a 415.
+app.MapFallback("/api/{**path}", (HttpContext context) =>
+    RefusedMediaType.Find(context) ?? Results.NotFound(new { error = "Not found" }));
 
 // The built web app, placed in wwwroot beside the published server. Any other path that is not a
 // file or a route gets index.html, so client-side routing works.

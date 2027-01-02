@@ -1,7 +1,7 @@
 // The server reads environments.json from its own folder first and the folder above second, both
 // at build (the baked identity) and through its runtime reader. As the server part of a larger app it
 // bakes the app's one manifest.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   cpSync,
   mkdtempSync,
@@ -15,6 +15,9 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Most of these build the server.
+vi.setConfig({ testTimeout: 30_000 });
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 const manifest = (name: string, noindex: boolean) =>
